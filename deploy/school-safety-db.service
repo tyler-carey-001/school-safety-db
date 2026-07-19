@@ -1,0 +1,36 @@
+# Filled in from <other-project>/deploy/multi-site-app-template.service
+#
+# Install:
+#   cp deploy/school-safety-db.service /etc/systemd/system/school-safety-db.service
+#   systemctl daemon-reload
+#   systemctl enable --now school-safety-db
+
+[Unit]
+Description=school-safety-db application
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+
+WorkingDirectory=/opt/school-safety-db
+
+ExecStart=/opt/miniconda3/envs/school-safety-db/bin/python \
+    -m school_safety_db serve \
+    --host 127.0.0.1 \
+    --port 8001 \
+    --no-reload
+
+Restart=on-failure
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=school-safety-db
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/school-safety-db/data
+
+[Install]
+WantedBy=multi-user.target

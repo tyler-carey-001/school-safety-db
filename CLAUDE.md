@@ -1,0 +1,170 @@
+# School Safety DB - Project Notes
+
+## Environment
+
+- **Conda env**: `school-safety-db` (Python 3.12)
+- **Activate**: `conda activate school-safety-db`
+- **Install**: `pip install -e ".[dev]"` (editable mode, from project root)
+- **Project root**: `<repo>/`
+
+## What this is
+
+Turns federal/state school incident data into a per-school safety score for
+parents, without penalizing schools that report diligently. Two decisions
+drive everything: (1) severity mix (serious/hard-to-hide incidents vs. minor
+ones) matters more than raw incident counts, and (2) a school that reports
+suspiciously little compared to its peers gets flagged as a likely
+non-reporter, not scored as "safe." See `sql/schema.sqlite.sql` and
+`school_safety_db/pipeline/crdc_process.py` for the actual logic.
+
+Historical prototype (mock data, Postgres schema, first-draft scoring script)
+lives at `<prototype-files>/` — read for context, don't edit.
+This project is the real, buildable version of those ideas.
+
+## Data model
+
+- **`schools`** / **`school_years`** — the spine, from NCES CCD (name,
+  address, lat/long, enrollment). Everything else joins on `nces_school_id`
+  (12-char: 7-char LEAID + 5-char school ID).
+- **`incident_categories`** — canonical taxonomy with a `severity_tier`
+  (3=serious/hard-to-hide, 2=moderate, 1=minor, 0=discipline action) that WE
+  assign, never trusted from the source.
+- **`incidents`** — one row per (school, year, source, category) count, with
+  `count_status` distinguishing a real zero from suppressed/missing data.
+- **`scores`** — batch-computed output the API reads from: `safety_score`
+  (0-100), `transparency_grade` (A-F), `scoreable` (false = display
+  "insufficient data", never a score), `flags`.
+- **`id_crosswalk`** — maps each source's native school ID to `nces_school_id`.
+  Trivial for CRDC (its COMBOKEY already *is* the NCES ID); becomes load-bearing
+  once a state scraper with genuinely different IDs is added.
+
+## CLI commands
+
+All via `python -m school_safety_db <command>`.
+
+```
+init                       Create tables + seed reference data (idempotent)
+download-ccd                Print manual download instructions for NCES CCD
+load-ccd                    Load CCD directory + membership CSVs -> schools/school_years
+  --directory-file PATH
+  --membership-file PATH
+  --school-year YYYY-YY
+process-crdc                CRDC CSVs -> incidents_normalized.csv + scores.csv
+  --data-dir PATH            Directory of CRDC public-use module CSVs
+  --out PATH                 Output dir (default data/processed)
+  --list-columns             MANDATORY first run for a new CRDC year — verify
+                              every category matched real columns before
+                              trusting scores (column names drift by year)
+load-incidents               Load process-crdc's output CSVs into incidents/scores
+  --incidents-csv PATH
+  --scores-csv PATH
+stats                        DB summary counts
+serve                        Launch FastAPI web server
+  --host / --port / --reload/--no-reload / --workers
+```
+
+## Pipeline run order (FK-dependent — must be sequential)
+
+```
+init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
+     -> process-crdc --list-columns -> [reconcile COLUMN_MAP vs real codebook]
+     -> process-crdc -> load-incidents
+```
+
+Neither CCD nor CRDC has a stable scriptable bulk-download URL — both are
+manual `.gov` downloads (files.asp / civilrightsdata.ed.gov are dynamic query
+tools, not static file listings). No API key involved for either.
+
+## Architecture
+
+- Raw `sqlite3` end-to-end (loader + web API) — no ORM. Deliberate: this
+  project has no complex mutable ingestion state (no OCR queue, no dedup
+  state machine) like OtherProject does — it's CSV batch loads on a periodic
+  cadence, so an ORM would add ceremony without buying anything.
+- pydantic-settings for config (`.env`), Typer for the CLI, FastAPI for the
+  read-only JSON API. No auth/session layer — this is public data.
+- Frontend is a separate Vite + React app (`frontend/`) built to static files
+  and served by nginx directly in prod; FastAPI never serves HTML in
+  production (a local-dev-only `StaticFiles` mount in `web/api.py` lets
+  `serve` alone preview the whole stack without nginx).
+
+### Web API (`school_safety_db/web/api.py`)
+
+- `GET /api/schools/search?q=&state=&limit=` — name/city/district search
+- `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
+  mix, peer comparison, breakdown rows, trend, verdict)
+- `GET /api/schools/{nces_school_id}/trend` — score history for that school
+- `GET /api/stats` — DB summary counts
+
+### Scoring method (`pipeline/crdc_process.py`, vendored from the prototype)
+
+- Bayesian shrinkage of each school's serious-incident rate toward its
+  district's rate (`SHRINKAGE_K = 400` pseudo-enrollment) — small schools
+  don't get wrecked by one incident.
+- Zero-outlier transparency check: a school with enrollment > 500 reporting
+  zero everything while its district's expected rate is > 5 per 1,000 gets
+  `transparency_grade='F'` and `scoreable=False` — flagged as a suspected
+  non-reporter, not scored as safe.
+- `safety_score` is a percentile rank (0-100, higher = safer) of a
+  severity-weighted incident rate (serious ×6, moderate ×2, minor ×0.5,
+  capped) — computed over whatever pool of schools is loaded at the time, so
+  it will shift as more states/years get added. `method_version` is stored
+  per row so historical scores stay reproducible if the method changes.
+
+## VPS deployment
+
+See `vps_todo.md` for the live deployment checklist and current state.
+Deploys as a second site alongside OtherProject on the same VPS
+(`<VPS_HOST>`), following the multi-site convention documented in
+`<other-project>/CLAUDE.md`: own `/opt` dir, own conda env, own
+systemd unit, own nginx server block, port 8001.
+
+**Known gap**: neither project has a domain pointed at the VPS yet, so nginx
+can't disambiguate two sites on the bare IP by `server_name`. Per project
+decision, public reachability for this project is deferred until a domain is
+bought — verify deployment via SSH-local `curl localhost:8001/...` only,
+don't expect `http://<VPS_HOST>` to reach this app (OtherProject keeps the
+bare IP).
+
+## Testing
+
+```bash
+pip install -e ".[dev]"
+python -m pytest tests/ -v
+```
+
+- `tests/unit/test_crdc_process.py` — column matching, reserve-code cleaning,
+  and the non-reporter transparency-grade behavior (the core trust feature)
+- `tests/unit/test_loader.py` — CSV -> SQLite upsert correctness, orphan
+  school ID skipping
+- `tests/web/test_api.py` — FastAPI endpoint behavior, including that a
+  non-scoreable school never returns a fabricated `safety_score`
+
+## What's NOT Implemented Yet (by design — see the plan)
+
+- State-level scrapers (FL SESIR, NY VADIR, TX TEA, ...) — `id_crosswalk`'s
+  fuzzy-matching path exists in the schema but isn't exercised by anything
+  yet, since CRDC's IDs already are NCES IDs.
+- Browser extension.
+- Payments/subscriptions.
+- Multi-year trends — only one CRDC collection year is loaded initially, so
+  the trend chart will show a single point until more years are loaded.
+- CCD's Membership (enrollment) component has no stable scriptable download
+  link (unlike the Directory file, which does — see `ccd.py`), so
+  `school_years.enrollment` is currently backfilled entirely from CRDC's own
+  `Enrollment.csv` module via `load-incidents`, not from CCD. Fine for V1,
+  but if a real CCD membership file is ever obtained, load it first — the
+  loader's `COALESCE` logic never overwrites an existing value.
+
+## Known scoring limitation: virtual/online schools
+
+Fully-virtual schools (e.g. "TEXAS VIRTUAL ACADEMY AT HALLSVILLE",
+`482217012918`) report zero or near-zero incidents in every category — which
+is genuine (no physical campus means no fights/weapons/etc.), not evasive
+non-reporting. The zero-outlier transparency check in `crdc_process.py`
+can't currently distinguish "large school suspiciously reporting nothing"
+from "large virtual school genuinely has nothing to report," so virtual
+schools get flagged `transparency_grade='F'` / `scoreable=False` alongside
+real suspected non-reporters. A future fix would exclude/flag schools by
+`schools.school_type` (CCD's `SCH_TYPE_TEXT`, which does distinguish virtual
+schools) before running the zero-outlier check — not done in V1.

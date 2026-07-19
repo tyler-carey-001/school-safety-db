@@ -1,0 +1,161 @@
+"""Command-line interface for School Safety DB."""
+
+from typing import Optional
+
+import typer
+
+from school_safety_db.config import settings
+from school_safety_db.database import get_conn, init_db
+from school_safety_db.pipeline import ccd, crdc_process, loader, seed
+
+app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
+
+
+@app.command()
+def init():
+    """Initialize the database (create tables, seed reference data)."""
+    init_db()
+    conn = get_conn()
+    try:
+        seed.seed_reference_tables(conn)
+    finally:
+        conn.close()
+    typer.echo("Database initialized.")
+
+
+@app.command("download-ccd")
+def download_ccd(school_year: str = typer.Option(None, "--school-year")):
+    """Print instructions for the (manual) NCES CCD download."""
+    year = school_year or settings.ccd_school_year
+    typer.echo(ccd.download_ccd_instructions(year))
+
+
+@app.command("load-ccd")
+def load_ccd(
+    directory_file: str = typer.Option(..., "--directory-file", help="CCD school directory CSV"),
+    membership_file: Optional[str] = typer.Option(
+        None, "--membership-file",
+        help="CCD student membership CSV (optional — NCES has no stable link for "
+             "this component for every year; if omitted, enrollment for school_years "
+             "falls back to whatever CRDC itself reports via load-incidents)",
+    ),
+    school_year: str = typer.Option(None, "--school-year"),
+):
+    """Load NCES CCD directory (+ optional membership) files into schools/school_years."""
+    year = school_year or settings.ccd_school_year
+    init_db()
+    conn = get_conn()
+    try:
+        school_rows = ccd.load_directory_csv(directory_file)
+        n_schools = ccd.upsert_schools(conn, school_rows)
+        typer.echo(f"Upserted {n_schools:,} schools from {directory_file}")
+
+        if membership_file:
+            year_rows = ccd.load_membership_csv(membership_file, year)
+            n_years = ccd.upsert_school_years(conn, year_rows)
+            typer.echo(f"Upserted {n_years:,} school_years rows for {year}")
+        else:
+            typer.echo(
+                "No --membership-file given — school_years.enrollment will be "
+                "filled in from CRDC's own enrollment figures by load-incidents instead."
+            )
+    finally:
+        conn.close()
+
+
+@app.command("process-crdc")
+def process_crdc(
+    data_dir: str = typer.Option(..., "--data-dir", help="Directory of CRDC public-use CSVs"),
+    out: str = typer.Option("data/processed", "--out"),
+    school_year: str = typer.Option(None, "--school-year"),
+    list_columns: bool = typer.Option(False, "--list-columns"),
+):
+    """Process CRDC CSVs into incidents_normalized.csv + scores.csv.
+
+    Run with --list-columns FIRST and reconcile crdc_process.COLUMN_MAP
+    against the real codebook before trusting output for a new year.
+    """
+    if list_columns:
+        crdc_process.list_columns(data_dir)
+        return
+    year = school_year or settings.crdc_school_year
+    incidents_path, scores_path = crdc_process.process(data_dir, out, year)
+    typer.echo(f"Wrote {incidents_path}\nWrote {scores_path}")
+
+
+@app.command("load-incidents")
+def load_incidents(
+    incidents_csv: str = typer.Option(..., "--incidents-csv"),
+    scores_csv: str = typer.Option(..., "--scores-csv"),
+    source: str = typer.Option("CRDC", "--source"),
+):
+    """Load crdc_process output CSVs into the incidents/scores tables."""
+    init_db()
+    conn = get_conn()
+    try:
+        i_result = loader.load_incidents(conn, incidents_csv, source)
+        typer.echo(f"incidents: loaded {i_result['loaded']:,}, skipped {i_result['skipped_orphans']:,} orphan school IDs")
+        if i_result["orphan_ids"]:
+            typer.echo(f"  sample orphans: {i_result['orphan_ids']}")
+
+        s_result = loader.load_scores(conn, scores_csv)
+        typer.echo(f"scores: loaded {s_result['loaded']:,}, skipped {s_result['skipped_orphans']:,} orphan school IDs")
+    finally:
+        conn.close()
+
+
+@app.command()
+def stats():
+    """Show database summary counts."""
+    from school_safety_db.web.queries import get_stats
+
+    conn = get_conn()
+    try:
+        s = get_stats(conn)
+    finally:
+        conn.close()
+
+    print(f"""
+{'=' * 45}
+ School Safety DB — Database Statistics
+{'=' * 45}
+
+ Schools:                  {s['schools']:,}
+ Scored schools:           {s['scored_schools']:,}
+ Insufficient-data schools:{s['insufficient_data_schools']:,}
+ Incident rows:            {s['incident_rows']:,}
+""")
+
+
+@app.command()
+def serve(
+    port: int = typer.Option(8000, "--port", "-p"),
+    host: str = typer.Option("0.0.0.0", "--host", "-h"),
+    reload: Optional[bool] = typer.Option(None, "--reload/--no-reload"),
+    workers: int = typer.Option(1, "--workers", "-w"),
+):
+    """Launch the FastAPI web server."""
+    import uvicorn
+
+    if reload is None:
+        reload = settings.app_env == "development"
+
+    init_db()
+    typer.echo(f"Starting web server on http://{host}:{port} (env={settings.app_env}, reload={reload})")
+
+    uvicorn_kwargs: dict = dict(
+        app="school_safety_db.web.api:app",
+        host=host,
+        port=port,
+        reload=reload,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
+    if not reload and workers > 1:
+        uvicorn_kwargs["workers"] = workers
+
+    uvicorn.run(**uvicorn_kwargs)
+
+
+if __name__ == "__main__":
+    app()

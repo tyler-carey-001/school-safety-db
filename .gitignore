@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.env*
+!.env.example
+data/
+.venv/
+.DS_Store
+frontend/node_modules/
+frontend/dist/

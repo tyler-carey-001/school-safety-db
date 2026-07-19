@@ -1,0 +1,22 @@
+// Same-origin in both dev (via vite.config.js proxy) and prod (via nginx),
+// so no environment-conditional base URL is needed here.
+
+async function getJSON(path) {
+  const res = await fetch(path);
+  if (!res.ok) {
+    const err = new Error(`Request failed: ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+export function searchSchools(q, state) {
+  const params = new URLSearchParams({ q });
+  if (state) params.set("state", state);
+  return getJSON(`/api/schools/search?${params.toString()}`);
+}
+
+export function getSchool(ncesId) {
+  return getJSON(`/api/schools/${encodeURIComponent(ncesId)}`);
+}

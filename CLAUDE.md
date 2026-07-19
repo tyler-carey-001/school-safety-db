@@ -113,18 +113,18 @@ tools, not static file listings). No API key involved for either.
 
 ## VPS deployment
 
-See `vps_todo.md` for the live deployment checklist and current state.
-Deploys as a second site alongside OtherProject on the same VPS
-(`<VPS_HOST>`), following the multi-site convention documented in
-`<other-project>/CLAUDE.md`: own `/opt` dir, own conda env, own
-systemd unit, own nginx server block, port 8001.
+**Live at https://schoolsafetyindex.com** (and `www.`). See `vps_todo.md` for
+the full deployment checklist and history. Deploys as a second site alongside
+OtherProject on the same VPS (`<VPS_HOST>`), following the multi-site
+convention documented in `<other-project>/CLAUDE.md`: own `/opt`
+dir, own conda env, own systemd unit, own nginx server block, port 8001.
 
-**Known gap**: neither project has a domain pointed at the VPS yet, so nginx
-can't disambiguate two sites on the bare IP by `server_name`. Per project
-decision, public reachability for this project is deferred until a domain is
-bought — verify deployment via SSH-local `curl localhost:8001/...` only,
-don't expect `http://<VPS_HOST>` to reach this app (OtherProject keeps the
-bare IP).
+nginx disambiguates the two sites by `server_name`: OtherProject's block
+still claims the bare IP + catch-all (`<VPS_HOST> _;`, unchanged), this
+project's block matches only `schoolsafetyindex.com`/`www.schoolsafetyindex.com`
+by exact hostname — no conflict. TLS via certbot, cert expires 2026-10-17
+(auto-renews). Domain registered/DNS hosted at Cloudflare, DNS-only mode
+(not proxied) so certbot's HTTP-01 challenge reaches the origin directly.
 
 ## Testing
 

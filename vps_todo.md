@@ -12,9 +12,13 @@ no new SSH key, no Vultr API needed.
 - **Conda env**: school-safety-db (Python 3.12) at /opt/miniconda3/envs/school-safety-db/
 - **Port**: 8001 (other-site has 8000)
 - **Automation SSH key**: ~/.ssh/vps_key (same key already used for other-site)
-- **Site**: NOT publicly reachable yet — see "Bare-IP routing" note below
+- **Site**: **LIVE** at https://schoolsafetyindex.com and https://www.schoolsafetyindex.com
 - **Deployed**: 2026-07-19 — 102,067 schools / 87,891 scoreable / 1,619,318
   incident rows loaded from real CCD 2021-22 Directory + CRDC 2021-22 data
+- **Domain live**: 2026-07-19 — schoolsafetyindex.com bought via Cloudflare
+  registrar, DNS A records (`@` and `www`) added as DNS-only (grey cloud, not
+  proxied — required so certbot's HTTP-01 challenge reaches the origin
+  directly), TLS issued via certbot, HTTP→HTTPS redirect enabled
 
 ## One-time Setup — COMPLETED (2026-07-19)
 
@@ -47,37 +51,58 @@ no new SSH key, no Vultr API needed.
 - [ ] UFW: no change needed (80/443 already open globally)
 - [ ] `chown -R www-data:www-data /opt/school-safety-db/data` — done
 
-## Bare-IP routing — DEFERRED (project decision)
+## Bare-IP routing — RESOLVED (domain now live, 2026-07-19)
 
-OtherProject currently claims `<VPS_HOST>:80` as its only nginx server
-block (no domain yet). Adding this project's own block with no domain of its
-own would compete for the same bare-IP catch-all — nginx can only route by
-`server_name`. **Decision**: defer public reachability. Verify this
-deployment only via SSH-local `curl localhost:8001/api/...` — do not expect
-`http://<VPS_HOST>` to reach school-safety-db; other-site keeps it.
+OtherProject's nginx block still claims `<VPS_HOST>:80` as `server_name
+<VPS_HOST> _;` (bare IP + catch-all) — that never changed and still works
+(`/login` still returns 200). school-safety-db's block matches only
+`schoolsafetyindex.com` / `www.schoolsafetyindex.com` by exact hostname, so
+the two coexist without conflict; the bare IP still routes to
+other-site exactly as before.
+
+## Domain + TLS — COMPLETED (2026-07-19)
+
+- [x] Bought schoolsafetyindex.com via Cloudflare registrar
+- [x] Added DNS A records for `@` and `www` → <VPS_HOST>, proxy status
+      **DNS only** (grey cloud) — required for certbot's HTTP-01 challenge
+- [x] Updated `deploy/school-safety-db.nginx.conf` `server_name` to
+      `schoolsafetyindex.com www.schoolsafetyindex.com`, symlinked into
+      `sites-enabled/`, `nginx -t` passed
+- [x] `certbot --nginx -d schoolsafetyindex.com -d www.schoolsafetyindex.com
+      --redirect` — cert issued, expires 2026-10-17, auto-renews via
+      certbot's systemd timer, HTTP→HTTPS redirect active
+- [x] `.env` updated: `APP_ENV=production`,
+      `CORS_ORIGINS=https://schoolsafetyindex.com,https://www.schoolsafetyindex.com`
+- [x] `systemctl restart school-safety-db`
+- [x] Verified: both domains return 200 over HTTPS, HTTP redirects (301) to
+      HTTPS, API reachable, other-site unaffected
 
 ## Pending — Future Work
 
-- [ ] Buy a domain for this project, point its DNS A record at <VPS_HOST>
-- [ ] Update the nginx block's `server_name` to that domain
-- [ ] `certbot --nginx -d yourdomain.com`
-- [ ] Update `.env`: `APP_ENV=production`, `CORS_ORIGINS=https://yourdomain.com`
-- [ ] `systemctl restart school-safety-db`
 - [ ] Load additional CRDC collection years for real multi-year trend charts
 - [ ] Consider a periodic sync script once data updates on a real cadence
       (this project has no daily-scrape sync need yet, unlike other-site —
       CRDC/CCD update biennially/annually, not daily)
+- [ ] Verify certbot auto-renewal actually fires (check `certbot renew --dry-run`
+      closer to the Oct 2026 expiry, or periodically before then)
 
 ## Verification commands
 
 ```bash
-# Backend alive on its own port (SSH-local only — see bare-IP note above)
+# Public site
+curl -I https://schoolsafetyindex.com/
+curl -s https://schoolsafetyindex.com/api/stats
+
+# Backend alive on its own port
 ssh -i ~/.ssh/vps_key <VPS_USER>@<VPS_HOST> "curl -s localhost:8001/api/stats"
 
 # Service status / logs
 ssh -i ~/.ssh/vps_key <VPS_USER>@<VPS_HOST> "systemctl status school-safety-db"
 ssh -i ~/.ssh/vps_key <VPS_USER>@<VPS_HOST> "journalctl -u school-safety-db -n 50"
 
-# Confirm the new nginx block didn't break other-site's existing config
+# Confirm nginx config (both sites) is still valid
 ssh -i ~/.ssh/vps_key <VPS_USER>@<VPS_HOST> "nginx -t"
+
+# Confirm other-site unaffected
+curl -I http://<VPS_HOST>/login
 ```

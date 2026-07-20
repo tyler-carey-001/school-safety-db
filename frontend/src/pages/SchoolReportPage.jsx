@@ -7,6 +7,7 @@ import MixBar from "../components/MixBar.jsx";
 import PeerCompareChart from "../components/PeerCompareChart.jsx";
 import TrendChart from "../components/TrendChart.jsx";
 import IncidentTable from "../components/IncidentTable.jsx";
+import PageShell from "../components/PageShell.jsx";
 import { getSchool } from "../api.js";
 
 export default function SchoolReportPage() {
@@ -33,11 +34,11 @@ export default function SchoolReportPage() {
   }, [ncesId]);
 
   if (status === "loading") {
-    return <PageShell><p style={{ color: T.mutedSolid }}>Loading…</p></PageShell>;
+    return <PageShell showBack><p style={{ color: T.mutedSolid }}>Loading…</p></PageShell>;
   }
   if (status === "not-found") {
     return (
-      <PageShell>
+      <PageShell showBack>
         <p style={{ color: T.mutedSolid }}>
           We don't have this school in our data yet. <Link to="/">Back to search</Link>.
         </p>
@@ -46,7 +47,7 @@ export default function SchoolReportPage() {
   }
   if (status === "error") {
     return (
-      <PageShell>
+      <PageShell showBack>
         <p style={{ color: T.serious }}>Something went wrong loading this report. Try again shortly.</p>
       </PageShell>
     );
@@ -57,7 +58,7 @@ export default function SchoolReportPage() {
   const trendData = s.trend.map((t) => ({ yr: t.school_year, v: t.serious_per_1k }));
 
   return (
-    <PageShell>
+    <PageShell showBack>
       <div style={{ fontSize: 11.5, letterSpacing: "0.16em", fontWeight: 700, color: T.mutedSolid, marginBottom: 18 }}>
         SCHOOL SAFETY REPORT · {s.school_year || "no data yet"}
       </div>
@@ -134,23 +135,5 @@ export default function SchoolReportPage() {
         Common Core of Data. Data reflects what schools reported and may undercount actual incidents.
       </footer>
     </PageShell>
-  );
-}
-
-function PageShell({ children }) {
-  return (
-    <div style={{ minHeight: "100vh", background: T.paper, fontFamily: T.body, color: T.ink }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
-        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-        table td, table th { padding: 8px 6px; }
-      `}</style>
-      <div style={{ maxWidth: 780, margin: "0 auto", padding: "26px 16px 60px" }}>
-        <Link to="/" style={{ fontSize: 13, color: T.mutedSolid, textDecoration: "none" }}>
-          ← Back to search
-        </Link>
-        <div style={{ marginTop: 12 }}>{children}</div>
-      </div>
-    </div>
   );
 }

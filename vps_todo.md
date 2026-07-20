@@ -77,6 +77,37 @@ other-site exactly as before.
 - [x] Verified: both domains return 200 over HTTPS, HTTP redirects (301) to
       HTTPS, API reachable, other-site unaffected
 
+## Rankings + affordable-safe guide — COMPLETED (2026-07-19)
+
+- [x] Downloaded real Zillow ZHVI city home-value data (21,380 cities,
+      92.7% match rate against rankable cities), computed state/district/city
+      safety rankings (52 states, 4,324/17,624 rankable districts,
+      4,140/18,386 rankable cities at the default `--min-scoreable 5`)
+- [x] Deployed via `scripts/sync_to_vps.sh`
+- [x] **Gotcha hit and fixed**: after `sync_to_vps.sh` rsyncs a fresh
+      `school_safety.db` (over an SSH session as root), the file lands on
+      the VPS owned by the LOCAL machine's uid, not `www-data`. The service
+      runs as `www-data` and calls `init_db()` on every startup — a
+      root/other-uid-owned db file makes it crash-loop with "attempt to
+      write a readonly database." `sync_to_vps.sh` now re-runs
+      `chown -R www-data:www-data` after every DB sync, not just once at
+      initial deploy — this was a real outage (briefly) caught and fixed
+      during this deployment, not a pre-emptive guess.
+- [x] Verified live: `https://schoolsafetyindex.com/rankings`,
+      `/guide/affordable-safe-schools`, `/api/rankings`,
+      `/api/rankings/affordable-safe` all return real data; other-site
+      unaffected throughout
+
+**Known characteristic, not a bug**: at the default `--min-scoreable 5`
+threshold, many small towns have zero reported serious incidents across
+their handful of schools and tie at the same top percentile — the "safest"
+leaderboard is currently dominated by small-town ties rather than
+differentiating among them. Large well-sampled cities (Memphis, Portland,
+Austin) still rank highly on their own merits, but a small city needs zero
+incidents by chance to tie with them. Raise `--min-scoreable` (e.g. to 15-20)
+via `compute-rankings` and re-run if a less tie-heavy leaderboard is wanted;
+5 was kept as the shipped default per the approved plan.
+
 ## Pending — Future Work
 
 - [ ] Load additional CRDC collection years for real multi-year trend charts
@@ -85,6 +116,8 @@ other-site exactly as before.
       CRDC/CCD update biennially/annually, not daily)
 - [ ] Verify certbot auto-renewal actually fires (check `certbot renew --dry-run`
       closer to the Oct 2026 expiry, or periodically before then)
+- [ ] Consider raising `--min-scoreable` for compute-rankings if the
+      tie-heavy small-town leaderboard (see above) isn't the desired feel
 
 ## Verification commands
 

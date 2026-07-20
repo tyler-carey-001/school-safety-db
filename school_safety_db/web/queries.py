@@ -118,6 +118,90 @@ def get_trend(conn: sqlite3.Connection, nces_school_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def get_rankings(
+    conn: sqlite3.Connection,
+    level: str,
+    school_year: str | None,
+    state: str | None,
+    order: str,
+    limit: int,
+) -> list[dict]:
+    """Ranked geo leaderboard. Always filters rankable=1 — mirrors
+    scores.scoreable gating, never surfaces an insufficient-sample geo."""
+    if school_year is None:
+        row = conn.execute(
+            "SELECT MAX(school_year) FROM geo_rankings WHERE level = ? AND rankable = 1", (level,)
+        ).fetchone()
+        school_year = row[0] if row else None
+    if school_year is None:
+        return []
+
+    where = "level = ? AND school_year = ? AND rankable = 1"
+    params: list = [level, school_year]
+    if state:
+        where += " AND state = ?"
+        params.append(state.upper())
+    params.append(limit)
+
+    direction = "ASC" if order == "least_safe" else "DESC"
+    rows = conn.execute(
+        f"""
+        SELECT level, school_year, state, geo_key, display_name,
+               n_schools, n_scoreable, avg_serious_per_1k, percentile_rank,
+               zhvi_latest, zhvi_month, affordability_percentile
+        FROM geo_rankings
+        WHERE {where}
+        ORDER BY percentile_rank {direction}
+        LIMIT ?
+        """,
+        params,
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_affordable_safe(
+    conn: sqlite3.Connection,
+    school_year: str | None,
+    state: str | None,
+    price_percentile_max: int,
+    limit: int,
+) -> list[dict]:
+    """Cities in the cheapest `price_percentile_max`% (of ZHVI-matched
+    cities), ordered by safety percentile. Filter-then-sort, not a blended
+    score — see pipeline/rankings.py and CLAUDE.md for the rationale."""
+    if school_year is None:
+        row = conn.execute(
+            "SELECT MAX(school_year) FROM geo_rankings WHERE level = 'city' AND rankable = 1"
+        ).fetchone()
+        school_year = row[0] if row else None
+    if school_year is None:
+        return []
+
+    where = (
+        "level = 'city' AND school_year = ? AND rankable = 1 "
+        "AND zhvi_latest IS NOT NULL AND affordability_percentile >= ?"
+    )
+    params: list = [school_year, 100 - price_percentile_max]
+    if state:
+        where += " AND state = ?"
+        params.append(state.upper())
+    params.append(limit)
+
+    rows = conn.execute(
+        f"""
+        SELECT level, school_year, state, geo_key, display_name,
+               n_schools, n_scoreable, avg_serious_per_1k, percentile_rank,
+               zhvi_latest, zhvi_month, affordability_percentile
+        FROM geo_rankings
+        WHERE {where}
+        ORDER BY percentile_rank DESC
+        LIMIT ?
+        """,
+        params,
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def get_stats(conn: sqlite3.Connection) -> dict:
     schools = conn.execute("SELECT COUNT(*) FROM schools").fetchone()[0]
     scored = conn.execute(

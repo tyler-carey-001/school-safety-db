@@ -20,3 +20,18 @@ export function searchSchools(q, state) {
 export function getSchool(ncesId) {
   return getJSON(`/api/schools/${encodeURIComponent(ncesId)}`);
 }
+
+export function getRankings({ level = "city", state, order = "safest", limit = 50 } = {}) {
+  const params = new URLSearchParams({ level, order, limit });
+  if (state) params.set("state", state);
+  return getJSON(`/api/rankings?${params.toString()}`);
+}
+
+export function getAffordableSafe({ state, pricePercentileMax = 25, limit = 20 } = {}) {
+  const params = new URLSearchParams({
+    price_percentile_max: pricePercentileMax,
+    limit,
+  });
+  if (state) params.set("state", state);
+  return getJSON(`/api/rankings/affordable-safe?${params.toString()}`);
+}

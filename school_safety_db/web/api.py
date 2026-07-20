@@ -120,6 +120,54 @@ def get_trend(nces_school_id: str):
         conn.close()
 
 
+@app.get("/api/rankings")
+def rankings(
+    level: str = "city",
+    state: str | None = None,
+    order: str = "safest",
+    limit: int = 50,
+    school_year: str | None = None,
+):
+    if level not in ("state", "district", "city"):
+        raise HTTPException(status_code=400, detail="level must be one of: state, district, city")
+    if order not in ("safest", "least_safe"):
+        raise HTTPException(status_code=400, detail="order must be one of: safest, least_safe")
+
+    conn = get_conn()
+    try:
+        results = queries.get_rankings(conn, level, school_year, state, order, min(limit, 200))
+        for i, r in enumerate(results, start=1):
+            r["rank"] = i
+        resolved_year = results[0]["school_year"] if results else school_year
+        return {"level": level, "school_year": resolved_year, "results": results}
+    finally:
+        conn.close()
+
+
+@app.get("/api/rankings/affordable-safe")
+def affordable_safe(
+    state: str | None = None,
+    price_percentile_max: int = 25,
+    limit: int = 20,
+    school_year: str | None = None,
+):
+    conn = get_conn()
+    try:
+        results = queries.get_affordable_safe(
+            conn, school_year, state, price_percentile_max, min(limit, 100)
+        )
+        for i, r in enumerate(results, start=1):
+            r["rank"] = i
+        resolved_year = results[0]["school_year"] if results else school_year
+        return {
+            "school_year": resolved_year,
+            "price_percentile_max": price_percentile_max,
+            "results": results,
+        }
+    finally:
+        conn.close()
+
+
 # Local dev convenience only — in production nginx serves frontend/dist/
 # directly and this mount is unused (see deploy/README.md).
 _dist_dir = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"

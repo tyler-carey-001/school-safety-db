@@ -51,6 +51,13 @@ rsync -avz --checksum \
   "$LOCAL_DB" \
   "$VPS_USER@$VPS_HOST:$VPS_PATH/data/"
 
+# rsync (run over an SSH session as root) preserves the LOCAL file's owner —
+# the service runs as www-data and calls init_db() on every startup, so a
+# root/other-uid-owned db file makes it crash-loop with "attempt to write a
+# readonly database." Must re-chown after every DB sync, not just once at
+# initial deploy.
+ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "chown -R www-data:www-data $VPS_PATH/data"
+
 ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "systemctl start school-safety-db && echo 'service restarted'"
 
 log "=== Sync complete ==="

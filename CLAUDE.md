@@ -58,6 +58,15 @@ process-crdc                CRDC CSVs -> incidents_normalized.csv + scores.csv
 load-incidents               Load process-crdc's output CSVs into incidents/scores
   --incidents-csv PATH
   --scores-csv PATH
+download-zhvi                Download Zillow's City ZHVI CSV (fully scriptable, no manual step)
+  --out PATH                  (default data/raw/zhvi/City_zhvi_..._month.csv)
+load-zhvi                    Load a downloaded ZHVI CSV into home_values_zhvi
+  --csv PATH
+compute-rankings             Batch-compute state/district/city safety leaderboards
+                              + the ZHVI affordability cross-reference
+  --school-year YYYY-YY
+  --min-scoreable N           Minimum scoreable schools for a geo to be
+                              `rankable` (default 5 — see sparsity notes below)
 stats                        DB summary counts
 serve                        Launch FastAPI web server
   --host / --port / --reload/--no-reload / --workers
@@ -69,11 +78,38 @@ serve                        Launch FastAPI web server
 init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
      -> process-crdc --list-columns -> [reconcile COLUMN_MAP vs real codebook]
      -> process-crdc -> load-incidents
+     -> download-zhvi + load-zhvi -> compute-rankings
 ```
 
 Neither CCD nor CRDC has a stable scriptable bulk-download URL — both are
 manual `.gov` downloads (files.asp / civilrightsdata.ed.gov are dynamic query
-tools, not static file listings). No API key involved for either.
+tools, not static file listings). No API key involved for either. Zillow's
+ZHVI, by contrast, has a stable direct-download CSV URL (see
+`pipeline/zhvi.py`) — `download-zhvi` needs no manual step.
+
+`compute-rankings` requires `scores` to already be populated (run after
+`load-incidents`); the ZHVI join is optional — city/district/state rankings
+still compute without it, just with `zhvi_latest`/`affordability_percentile`
+left NULL.
+
+### Geo rankings — city/district name collisions and sparsity
+
+`schools.city` and `schools.district_name` are free text, not normalized
+IDs. City names collide heavily across states ("Washington" appears in 19
+different states) and casing is inconsistent for the same city within a
+state — `rankings.py` groups by `(state, UPPER(TRIM(city)))` or
+`(state, nces_lea_id)`, never by name alone. About half of all
+`(state, city)` and `(state, district)` groups have ≤2 schools, so a
+`rankable` gate (`n_scoreable >= MIN_RANKABLE_SCOREABLE`, default 5) mirrors
+the per-school `scoreable` philosophy: never show a ranked score for a geo
+without enough sample to trust it.
+
+**Critical**: `scores.safety_score` is a national percentile rank, not a raw
+rate — never `AVG(safety_score)` across a group (percentile ranks aren't
+additive). `rankings.py` always aggregates the raw `serious_per_1k` rate,
+then computes a fresh percentile within each level's own pool. See the
+module docstring in `pipeline/rankings.py` for the full rationale, including
+the same inversion pitfall for the ZHVI affordability percentile.
 
 ## Architecture
 

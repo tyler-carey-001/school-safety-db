@@ -6,7 +6,7 @@ import typer
 
 from school_safety_db.config import settings
 from school_safety_db.database import get_conn, init_db
-from school_safety_db.pipeline import ccd, crdc_process, loader, seed
+from school_safety_db.pipeline import ccd, crdc_process, loader, rankings, seed, zhvi
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
 
@@ -100,6 +100,54 @@ def load_incidents(
 
         s_result = loader.load_scores(conn, scores_csv)
         typer.echo(f"scores: loaded {s_result['loaded']:,}, skipped {s_result['skipped_orphans']:,} orphan school IDs")
+    finally:
+        conn.close()
+
+
+@app.command("download-zhvi")
+def download_zhvi(
+    out: str = typer.Option(
+        "data/raw/zhvi/City_zhvi_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv", "--out"
+    ),
+):
+    """Download Zillow's City ZHVI CSV — fully scriptable, no manual step
+    (unlike CCD/CRDC's dynamic portals)."""
+    import os
+
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    path = zhvi.download_zhvi(out)
+    typer.echo(f"Downloaded ZHVI CSV to {path}")
+
+
+@app.command("load-zhvi")
+def load_zhvi(csv: str = typer.Option(..., "--csv")):
+    """Load a downloaded ZHVI CSV into home_values_zhvi."""
+    init_db()
+    conn = get_conn()
+    try:
+        result = zhvi.load_zhvi_csv(csv)
+        n = zhvi.upsert_home_values(conn, result["rows"])
+        typer.echo(f"Upserted {n:,} home-value rows; skipped {result['skipped_blank_value']:,} blank-value rows")
+    finally:
+        conn.close()
+
+
+@app.command("compute-rankings")
+def compute_rankings(
+    school_year: str = typer.Option(None, "--school-year"),
+    min_scoreable: int = typer.Option(rankings.MIN_RANKABLE_SCOREABLE, "--min-scoreable"),
+):
+    """Batch-compute state/district/city safety rankings + ZHVI affordability join."""
+    year = school_year or settings.crdc_school_year
+    init_db()
+    conn = get_conn()
+    try:
+        result = rankings.compute_all_rankings(conn, year, min_scoreable)
+        for level in ("state", "district", "city"):
+            r = result[level]
+            typer.echo(f"{level}: {r['rows']:,} rows, {r['rankable']:,} rankable (>= {min_scoreable} scoreable schools)")
+        z = result["zhvi_match"]
+        typer.echo(f"zhvi match: {z['matched']:,}/{z['total_rankable_cities']:,} rankable cities ({z['match_rate']:.1f}%)")
     finally:
         conn.close()
 

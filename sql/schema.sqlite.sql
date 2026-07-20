@@ -150,6 +150,46 @@ CREATE TABLE IF NOT EXISTS scores (
     PRIMARY KEY (nces_school_id, school_year)
 );
 
+-- ---------- Zillow ZHVI home values (Phase-3: affordable-safe cross-ref) ----------
+CREATE TABLE IF NOT EXISTS home_values_zhvi (
+    region_id      INTEGER PRIMARY KEY,   -- Zillow's own stable RegionID
+    city_raw       TEXT NOT NULL,         -- Zillow's RegionName, original casing
+    city_norm      TEXT NOT NULL,         -- UPPER(TRIM(city_raw)) — join key
+    state          CHAR(2) NOT NULL,
+    metro          TEXT,
+    county_name    TEXT,
+    size_rank      INTEGER,
+    zhvi_latest    REAL,
+    zhvi_month     TEXT,                  -- 'YYYY-MM-DD', latest column in the source CSV
+    loaded_at      TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_home_values_state_city ON home_values_zhvi(state, city_norm);
+
+-- ---------- Geo rankings (Phase-3: district/city/state safety leaderboards) ----------
+-- One table with a `level` discriminator rather than three tables — mirrors
+-- the incidents/scores fact-table pattern, and a future 4th level (e.g.
+-- metro) is just another allowed `level` value, not new schema.
+CREATE TABLE IF NOT EXISTS geo_rankings (
+    level                    TEXT NOT NULL CHECK (level IN ('state','district','city')),
+    school_year              CHAR(7) NOT NULL,
+    state                    CHAR(2) NOT NULL,
+    geo_key                  TEXT NOT NULL,   -- '' for state; nces_lea_id for district; UPPER(TRIM(city)) for city
+    display_name             TEXT NOT NULL,   -- postal code / district_name / most-common raw city casing
+    n_schools                INTEGER NOT NULL,
+    n_scoreable              INTEGER NOT NULL,
+    avg_serious_per_1k       REAL,            -- AVG of the RAW rate — never AVG(safety_score); see rankings.py
+    percentile_rank          REAL,            -- 0-100 within this (level, school_year) pool; higher = safer
+    rankable                 BOOLEAN NOT NULL,-- n_scoreable >= MIN_RANKABLE_SCOREABLE
+    zhvi_latest              REAL,            -- city level only; NULL for state/district and unmatched cities
+    zhvi_month               TEXT,
+    affordability_percentile REAL,            -- city level only; higher = cheaper; see rankings.py inversion note
+    method_version           TEXT NOT NULL,
+    computed_at              TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (level, school_year, state, geo_key)
+);
+CREATE INDEX IF NOT EXISTS idx_geo_rankings_lookup
+    ON geo_rankings(level, school_year, rankable, percentile_rank);
+
 -- ============================================================
 -- Scraper contract: every scrapers/{state}.py must emit rows of
 --   (source_school_id, source_name_raw, school_year,

@@ -6,7 +6,7 @@ import typer
 
 from school_safety_db.config import settings
 from school_safety_db.database import get_conn, init_db
-from school_safety_db.pipeline import ccd, crdc_process, loader, rankings, seed, zhvi
+from school_safety_db.pipeline import ccd, crdc_process, loader, rankings, seed, static_pages, zhvi
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
 
@@ -148,6 +148,23 @@ def compute_rankings(
             typer.echo(f"{level}: {r['rows']:,} rows, {r['rankable']:,} rankable (>= {min_scoreable} scoreable schools)")
         z = result["zhvi_match"]
         typer.echo(f"zhvi match: {z['matched']:,}/{z['total_rankable_cities']:,} rankable cities ({z['match_rate']:.1f}%)")
+    finally:
+        conn.close()
+
+
+@app.command("generate-static-pages")
+def generate_static_pages(
+    out: str = typer.Option("frontend/dist/schools", "--out"),
+):
+    """Render real, crawlable HTML for every school (see pipeline/static_pages.py
+    for why the SPA alone isn't enough for SEO). Run AFTER `npm run build` —
+    vite empties its dist/ dir on every build, so this must generate into
+    dist/ last, not before."""
+    conn = get_conn()
+    try:
+        result = static_pages.generate_all_school_pages(conn, out)
+        typer.echo(f"Wrote {result['pages_written']:,} static pages to {out} "
+                    f"(of {result['total_schools']:,} schools)")
     finally:
         conn.close()
 

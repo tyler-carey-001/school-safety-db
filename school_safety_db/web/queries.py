@@ -4,6 +4,8 @@ stay thin and the SQL is easy to find/test in isolation.
 
 import sqlite3
 
+from school_safety_db.web.narrative import build_verdict
+
 
 def search_schools(conn: sqlite3.Connection, q: str, state: str | None, limit: int) -> list[dict]:
     like = f"%{q}%"
@@ -62,6 +64,75 @@ def get_school(conn: sqlite3.Connection, nces_school_id: str) -> dict | None:
     ).fetchone()
     school["scores"] = dict(score_row) if score_row else None
     return school
+
+
+def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | None:
+    """Full report-card payload for one school — shared by the /api/schools/{id}
+    route and the static-page generator (pipeline/static_pages.py) so both
+    render from identical data, never two slightly-different copies."""
+    school = get_school(conn, nces_school_id)
+    if school is None:
+        return None
+
+    scores = school["scores"]
+    school_year = school["school_year"]
+
+    mix = {"serious": 0, "moderate": 0, "minor": 0}
+    rows = []
+    district_avg = state_avg = None
+    if school_year:
+        incident_rows = get_incident_rows(conn, nces_school_id, school_year)
+        # tier 3 = serious, tier 2 = moderate mix bucket, tier 1 = minor,
+        # tier 0 (suspensions/expulsions) is a discipline action, not an
+        # incident — excluded from the incident breakdown/mix.
+        tier_key = {3: "serious", 2: "moderate", 1: "minor"}
+        for r in incident_rows:
+            tier = r["severity_tier"]
+            bucket = tier_key.get(tier)
+            count = r["count"] or 0
+            if bucket:
+                mix[bucket] += count
+            if tier >= 1:
+                rows.append(
+                    {
+                        "label": r["label"],
+                        "count": r["count"],
+                        "count_status": r["count_status"],
+                        "tier": bucket,
+                    }
+                )
+        district_avg = get_district_avg(conn, school["nces_lea_id"], school_year)
+        state_avg = get_state_avg(conn, school["state"], school_year)
+
+    per_k = []
+    if scores and scores.get("serious_per_1k") is not None:
+        per_k.append({"name": "This school", "value": round(scores["serious_per_1k"], 1)})
+    if district_avg is not None:
+        per_k.append({"name": "District avg", "value": round(district_avg, 1)})
+    if state_avg is not None:
+        per_k.append({"name": "State avg", "value": round(state_avg, 1)})
+
+    trend = get_trend(conn, nces_school_id)
+
+    return {
+        "nces_school_id": school["nces_school_id"],
+        "name": school["name"],
+        "district_name": school["district_name"],
+        "city": school["city"],
+        "state": school["state"],
+        "grade_low": school["grade_low"],
+        "grade_high": school["grade_high"],
+        "enrollment": school["enrollment"],
+        "school_year": school_year,
+        "safety_score": scores["safety_score"] if scores else None,
+        "transparency_grade": scores["transparency_grade"] if scores else None,
+        "scoreable": bool(scores["scoreable"]) if scores else False,
+        "mix": mix,
+        "perK": per_k,
+        "rows": rows,
+        "trend": trend,
+        "verdict": build_verdict(scores, district_avg, state_avg),
+    }
 
 
 def get_incident_rows(conn: sqlite3.Connection, nces_school_id: str, school_year: str) -> list[dict]:

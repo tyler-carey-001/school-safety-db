@@ -67,6 +67,9 @@ compute-rankings             Batch-compute state/district/city safety leaderboar
   --school-year YYYY-YY
   --min-scoreable N           Minimum scoreable schools for a geo to be
                               `rankable` (default 5 — see sparsity notes below)
+generate-static-pages        Render real, crawlable HTML for every school
+  --out PATH                  (default frontend/dist/schools — MUST run
+                              AFTER `npm run build`, which empties dist/)
 stats                        DB summary counts
 serve                        Launch FastAPI web server
   --host / --port / --reload/--no-reload / --workers
@@ -79,6 +82,7 @@ init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
      -> process-crdc --list-columns -> [reconcile COLUMN_MAP vs real codebook]
      -> process-crdc -> load-incidents
      -> download-zhvi + load-zhvi -> compute-rankings
+     -> (frontend) npm run build -> generate-static-pages
 ```
 
 Neither CCD nor CRDC has a stable scriptable bulk-download URL — both are
@@ -86,6 +90,26 @@ manual `.gov` downloads (files.asp / civilrightsdata.ed.gov are dynamic query
 tools, not static file listings). No API key involved for either. Zillow's
 ZHVI, by contrast, has a stable direct-download CSV URL (see
 `pipeline/zhvi.py`) — `download-zhvi` needs no manual step.
+
+## Crawlability: static HTML per school, not just the SPA
+
+The frontend is a client-rendered React SPA — a crawler/fetcher that doesn't
+execute JS sees only `<div id="root"></div>`, no content. Since the whole SEO
+strategy is ~100K individually indexable school pages, `pipeline/static_pages.py`
+renders each one as a real, self-contained HTML document (title, meta
+description, Open Graph tags, JSON-LD `School` structured data, and the full
+visible content — score, verdict, incident breakdown — as plain HTML/CSS, no
+JS required to read it) directly from `queries.get_school_report()`, the same
+function the JSON API uses. `scripts/sync_to_vps.sh` runs `generate-static-pages`
+right after `npm run build` (order matters — vite empties `dist/` on every
+build) and nginx's `try_files $uri $uri.html $uri/ /index.html` serves the
+static file for `/schools/{id}` directly, falling back to the SPA only for a
+school not yet (re)generated. Rankings/guide pages remain SPA-only for now —
+far fewer pages, less SEO-critical than the individual school pages.
+
+Verify a deploy actually fixed this with a plain fetch (no browser/JS), e.g.
+`curl -s https://schoolsafetyindex.com/schools/{id} | grep '<title>'` should
+show the real school name, not the generic site title.
 
 `compute-rankings` requires `scores` to already be populated (run after
 `load-incidents`); the ZHVI join is optional — city/district/state rankings

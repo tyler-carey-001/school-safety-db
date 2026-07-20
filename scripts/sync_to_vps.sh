@@ -25,6 +25,17 @@ log "=== school-safety-db VPS sync started ==="
 log "--- Building frontend ---"
 (cd "$LOCAL_PROJECT/frontend" && npm run build)
 
+# Generates real, crawlable HTML per school into frontend/dist/schools/ —
+# MUST run after the vite build above, since `vite build` empties dist/ on
+# every run and would wipe these otherwise. See pipeline/static_pages.py.
+log "--- Generating static school pages ---"
+(
+  source "$(conda info --base)/etc/profile.d/conda.sh"
+  conda activate school-safety-db
+  cd "$LOCAL_PROJECT"
+  python -m school_safety_db generate-static-pages
+)
+
 log "--- Syncing app code + built frontend ---"
 ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "mkdir -p $VPS_PATH"
 rsync -avz --update \

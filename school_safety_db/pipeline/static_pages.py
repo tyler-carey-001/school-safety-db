@@ -157,6 +157,17 @@ def render_school_page(r: dict) -> str:
         loc_bits.append(f"{_e(r['city'])}, {_e(r['state'])}")
     subtitle = " · ".join(loc_bits)
 
+    # No JS on this page (that's the point — see module docstring), so no
+    # interactive Leaflet map here. A plain link to OSM's own map is a
+    # zero-JS way to still show location for a real visitor landing here.
+    map_link = ""
+    if r["latitude"] is not None and r["longitude"] is not None:
+        lat, lon = r["latitude"], r["longitude"]
+        map_link = (
+            f'<a href="https://www.openstreetmap.org/?mlat={lat}&amp;mlon={lon}#map=15/{lat}/{lon}" '
+            f'target="_blank" rel="noopener" style="font-size:12.5px;font-weight:600;">View on map →</a>'
+        )
+
     structured_data = {
         "@context": "https://schema.org",
         "@type": "School",
@@ -254,7 +265,8 @@ def render_school_page(r: dict) -> str:
       SCHOOL SAFETY REPORT · {_e(r['school_year'] or 'no data yet')}
     </div>
     <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 4px;line-height:1.15;">{_e(r['name'])}</h1>
-    <div style="font-size:14px;color:{COLORS['mutedSolid']};margin-bottom:18px;">{subtitle}</div>
+    <div style="font-size:14px;color:{COLORS['mutedSolid']};margin-bottom:6px;">{subtitle}</div>
+    {f'<div style="margin-bottom:18px;">{map_link}</div>' if map_link else '<div style="margin-bottom:18px;"></div>'}
 
     <section style="background:{COLORS['card']};border-radius:10px;margin-bottom:14px;border:1px solid {COLORS['line']};
                      border-top:5px solid {color};padding:22px 22px 20px;display:flex;gap:22px;align-items:center;flex-wrap:wrap;">

@@ -8,6 +8,7 @@ import PeerCompareChart from "../components/PeerCompareChart.jsx";
 import TrendChart from "../components/TrendChart.jsx";
 import IncidentTable from "../components/IncidentTable.jsx";
 import PageShell from "../components/PageShell.jsx";
+import SchoolMap from "../components/SchoolMap.jsx";
 import { getSchool } from "../api.js";
 
 export default function SchoolReportPage() {
@@ -105,6 +106,12 @@ export default function SchoolReportPage() {
           When a school reports far less than similar peers, we withhold the
           score and flag the data instead.
         </div>
+      )}
+
+      {s.latitude != null && s.longitude != null && (
+        <Card title="Location">
+          <SchoolMap schools={[s]} height={260} />
+        </Card>
       )}
 
       <Card title="What kind of incidents?" note="severity mix, all reported incidents">

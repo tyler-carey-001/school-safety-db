@@ -19,6 +19,7 @@ def search_schools(conn: sqlite3.Connection, q: str, state: str | None, limit: i
     rows = conn.execute(
         f"""
         SELECT s.nces_school_id, s.name, s.district_name, s.city, s.state,
+               s.latitude, s.longitude,
                sc.safety_score, sc.transparency_grade, sc.scoreable, sc.school_year
         FROM schools s
         LEFT JOIN scores sc ON sc.nces_school_id = s.nces_school_id
@@ -120,6 +121,8 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         "district_name": school["district_name"],
         "city": school["city"],
         "state": school["state"],
+        "latitude": school["latitude"],
+        "longitude": school["longitude"],
         "grade_low": school["grade_low"],
         "grade_high": school["grade_high"],
         "enrollment": school["enrollment"],

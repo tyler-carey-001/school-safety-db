@@ -62,6 +62,10 @@ download-zhvi                Download Zillow's City ZHVI CSV (fully scriptable, 
   --out PATH                  (default data/raw/zhvi/City_zhvi_..._month.csv)
 load-zhvi                    Load a downloaded ZHVI CSV into home_values_zhvi
   --csv PATH
+load-geocodes                Backfill schools.latitude/longitude from NCES's
+                              public geocode service (fully scriptable, no
+                              manual step — separate dataset from CCD/CRDC,
+                              joins on nces_school_id)
 compute-rankings             Batch-compute state/district/city safety leaderboards
                               + the ZHVI affordability cross-reference
   --school-year YYYY-YY
@@ -82,8 +86,28 @@ init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
      -> process-crdc --list-columns -> [reconcile COLUMN_MAP vs real codebook]
      -> process-crdc -> load-incidents
      -> download-zhvi + load-zhvi -> compute-rankings
+     -> load-geocodes
      -> (frontend) npm run build -> generate-static-pages
 ```
+
+## Map
+
+`frontend/src/components/SchoolMap.jsx` — Leaflet + free OpenStreetMap tiles
+(no API key, matches every other data source in this project). Uses
+`CircleMarker` (SVG, colored via `scoreColor()`) rather than Leaflet's
+default pin `Marker`, which deliberately avoids the well-known
+marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
+`SearchPage` (list/map toggle over the current result set) and
+`SchoolReportPage` (single marker). The static (JS-free) school pages show a
+plain link to OpenStreetMap's own map instead — no interactive map without
+JS, but still real location info for a visitor landing there directly.
+
+`react-leaflet` is pinned to `^4.2.1`, not the latest major — v5 requires
+React 19 and this project is on React 18. Coordinates come from a NCES
+geocode service that's a **separate dataset from CCD/CRDC** (see
+`pipeline/geocode.py`) — 98.2% of loaded schools matched at last run
+(100,249 / 102,067); the rest have no marker and are silently skipped by
+`SchoolMap`, not treated as an error.
 
 Neither CCD nor CRDC has a stable scriptable bulk-download URL — both are
 manual `.gov` downloads (files.asp / civilrightsdata.ed.gov are dynamic query

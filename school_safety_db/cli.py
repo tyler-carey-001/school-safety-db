@@ -6,7 +6,7 @@ import typer
 
 from school_safety_db.config import settings
 from school_safety_db.database import get_conn, init_db
-from school_safety_db.pipeline import ccd, crdc_process, loader, rankings, seed, static_pages, zhvi
+from school_safety_db.pipeline import ccd, crdc_process, geocode, loader, rankings, seed, static_pages, zhvi
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
 
@@ -148,6 +148,22 @@ def compute_rankings(
             typer.echo(f"{level}: {r['rows']:,} rows, {r['rankable']:,} rankable (>= {min_scoreable} scoreable schools)")
         z = result["zhvi_match"]
         typer.echo(f"zhvi match: {z['matched']:,}/{z['total_rankable_cities']:,} rankable cities ({z['match_rate']:.1f}%)")
+    finally:
+        conn.close()
+
+
+@app.command("load-geocodes")
+def load_geocodes():
+    """Backfill schools.latitude/longitude from NCES's public geocode
+    service — fully scriptable, no manual step (see pipeline/geocode.py)."""
+    conn = get_conn()
+    try:
+        rows = geocode.fetch_geocodes()
+        result = geocode.upsert_geocodes(conn, rows)
+        typer.echo(
+            f"Fetched {result['fetched']:,} geocodes, matched {result['matched']:,} "
+            f"schools, {result['unmatched']:,} unmatched (schools not in our current CCD load)"
+        )
     finally:
         conn.close()
 

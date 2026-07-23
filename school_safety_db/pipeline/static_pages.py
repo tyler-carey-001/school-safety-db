@@ -157,16 +157,48 @@ def render_school_page(r: dict) -> str:
         loc_bits.append(f"{_e(r['city'])}, {_e(r['state'])}")
     subtitle = " · ".join(loc_bits)
 
-    # No JS on this page (that's the point — see module docstring), so no
-    # interactive Leaflet map here. A plain link to OSM's own map is a
-    # zero-JS way to still show location for a real visitor landing here.
+    # These pages intentionally ship zero required JS (that's the whole
+    # point — see module docstring) so the CORE content must never depend on
+    # it. The map below is a pure progressive enhancement: real content
+    # (the "View on map" link) works with JS off; a JS-capable browser
+    # additionally gets an embedded Leaflet map. This is NOT the same
+    # component as frontend/src/components/SchoolMap.jsx (that's React —
+    # these pages are plain HTML, served directly by nginx before the SPA
+    # ever loads, per try_files in the nginx conf) — it's vanilla Leaflet,
+    # loaded from a CDN the same way Google Fonts already is on this page.
     map_link = ""
+    map_head_assets = ""
+    map_script = ""
     if r["latitude"] is not None and r["longitude"] is not None:
         lat, lon = r["latitude"], r["longitude"]
         map_link = (
             f'<a href="https://www.openstreetmap.org/?mlat={lat}&amp;mlon={lon}#map=15/{lat}/{lon}" '
-            f'target="_blank" rel="noopener" style="font-size:12.5px;font-weight:600;">View on map →</a>'
+            f'target="_blank" rel="noopener" style="font-size:12.5px;font-weight:600;">Open in OpenStreetMap →</a>'
         )
+        # No SRI hash pinned here (unlike a normal library import, we can't
+        # verify a hash we didn't compute ourselves against the exact CDN
+        # file without risking a wrong hash silently blocking the resource
+        # in every browser — worse than no SRI). unpkg is the same class of
+        # third-party CDN this page already trusts for Google Fonts.
+        map_head_assets = '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">'
+        map_script = f"""
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      var m = L.map('school-map', {{scrollWheelZoom: false}}).setView([{lat}, {lon}], 14);
+      L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }}).addTo(m);
+      L.circleMarker([{lat}, {lon}], {{color:'#fff', weight:2, fillColor:'{color}', fillOpacity:0.9, radius:8}}).addTo(m);
+    </script>"""
+
+    location_section = ""
+    if map_link:
+        location_section = f"""
+    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+      <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Location</h2>
+      <div id="school-map" style="height:260px;border-radius:8px;overflow:hidden;background:#EEF1EF;"></div>
+      <p style="margin:10px 0 0;"><noscript>Enable JavaScript to see the embedded map. </noscript>{map_link}</p>
+    </section>"""
 
     structured_data = {
         "@context": "https://schema.org",
@@ -247,6 +279,7 @@ def render_school_page(r: dict) -> str:
 <meta name="twitter:title" content="{_e(title)}">
 <meta name="twitter:description" content="{_e(description)}">
 {json_ld}
+{map_head_assets}
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
   body {{ margin:0; background:{COLORS['paper']}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS['ink']}; }}
@@ -265,8 +298,7 @@ def render_school_page(r: dict) -> str:
       SCHOOL SAFETY REPORT · {_e(r['school_year'] or 'no data yet')}
     </div>
     <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 4px;line-height:1.15;">{_e(r['name'])}</h1>
-    <div style="font-size:14px;color:{COLORS['mutedSolid']};margin-bottom:6px;">{subtitle}</div>
-    {f'<div style="margin-bottom:18px;">{map_link}</div>' if map_link else '<div style="margin-bottom:18px;"></div>'}
+    <div style="font-size:14px;color:{COLORS['mutedSolid']};margin-bottom:18px;">{subtitle}</div>
 
     <section style="background:{COLORS['card']};border-radius:10px;margin-bottom:14px;border:1px solid {COLORS['line']};
                      border-top:5px solid {color};padding:22px 22px 20px;display:flex;gap:22px;align-items:center;flex-wrap:wrap;">
@@ -276,6 +308,8 @@ def render_school_page(r: dict) -> str:
     </section>
 
     {no_score_note}
+
+    {location_section}
 
     <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">What kind of incidents?</h2>
@@ -297,6 +331,7 @@ def render_school_page(r: dict) -> str:
     </footer>
   </div>
 </div>
+{map_script}
 </body>
 </html>
 """

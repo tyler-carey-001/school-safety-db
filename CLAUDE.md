@@ -98,9 +98,21 @@ init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
 default pin `Marker`, which deliberately avoids the well-known
 marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
 `SearchPage` (list/map toggle over the current result set) and
-`SchoolReportPage` (single marker). The static (JS-free) school pages show a
-plain link to OpenStreetMap's own map instead — no interactive map without
-JS, but still real location info for a visitor landing there directly.
+`SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
+version) is unreachable in production for any school that has a static page**,
+i.e. all of them: nginx's `try_files $uri $uri.html ...` serves
+`frontend/dist/schools/{id}.html` directly and the SPA never loads for that
+route. This bit us once already — the map was added to the React component
+first, deployed, and was invisible on the live site because the static page
+(built earlier for crawlability) took precedence and had no map at all.
+**Any future feature added to `SchoolReportPage.jsx` needs the equivalent
+built into `pipeline/static_pages.py` too, or it will silently never be seen
+in production.** The static pages now embed their own map as a progressive
+enhancement — vanilla Leaflet loaded from a CDN (unpkg, no SRI hash since we
+can't safely hand-verify one — see code comment), rendered into a
+`#school-map` div via an inline `<script>`. Core content (the "Open in
+OpenStreetMap" link) still works with JS off; the embedded map is JS-only
+on top of that, never a requirement for the real content to be readable.
 
 `react-leaflet` is pinned to `^4.2.1`, not the latest major — v5 requires
 React 19 and this project is on React 18. Coordinates come from a NCES

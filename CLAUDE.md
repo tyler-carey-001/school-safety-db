@@ -74,6 +74,15 @@ compute-rankings             Batch-compute state/district/city safety leaderboar
 generate-static-pages        Render real, crawlable HTML for every school
   --out PATH                  (default frontend/dist/schools — MUST run
                               AFTER `npm run build`, which empties dist/)
+generate-geo-pages           Render static city (/cities/{st}/{slug}), state
+                              (/states/{st}), states-index and methodology
+                              pages
+  --out PATH                  (default frontend/dist — same
+                              run-AFTER-`npm run build` rule as above)
+generate-sitemap             Write sharded sitemap.xml + robots.txt covering
+                              every school/city/state page — run LAST, after
+                              both page generators
+  --out PATH                  (default frontend/dist)
 stats                        DB summary counts
 serve                        Launch FastAPI web server
   --host / --port / --reload/--no-reload / --workers
@@ -88,6 +97,7 @@ init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
      -> download-zhvi + load-zhvi -> compute-rankings
      -> load-geocodes
      -> (frontend) npm run build -> generate-static-pages
+     -> generate-geo-pages -> generate-sitemap
 ```
 
 ## Map
@@ -98,21 +108,9 @@ init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
 default pin `Marker`, which deliberately avoids the well-known
 marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
 `SearchPage` (list/map toggle over the current result set) and
-`SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
-version) is unreachable in production for any school that has a static page**,
-i.e. all of them: nginx's `try_files $uri $uri.html ...` serves
-`frontend/dist/schools/{id}.html` directly and the SPA never loads for that
-route. This bit us once already — the map was added to the React component
-first, deployed, and was invisible on the live site because the static page
-(built earlier for crawlability) took precedence and had no map at all.
-**Any future feature added to `SchoolReportPage.jsx` needs the equivalent
-built into `pipeline/static_pages.py` too, or it will silently never be seen
-in production.** The static pages now embed their own map as a progressive
-enhancement — vanilla Leaflet loaded from a CDN (unpkg, no SRI hash since we
-can't safely hand-verify one — see code comment), rendered into a
-`#school-map` div via an inline `<script>`. Core content (the "Open in
-OpenStreetMap" link) still works with JS off; the embedded map is JS-only
-on top of that, never a requirement for the real content to be readable.
+`SchoolReportPage` (single marker). The static (JS-free) school pages show a
+plain link to OpenStreetMap's own map instead — no interactive map without
+JS, but still real location info for a visitor landing there directly.
 
 `react-leaflet` is pinned to `^4.2.1`, not the latest major — v5 requires
 React 19 and this project is on React 18. Coordinates come from a NCES
@@ -140,8 +138,19 @@ function the JSON API uses. `scripts/sync_to_vps.sh` runs `generate-static-pages
 right after `npm run build` (order matters — vite empties `dist/` on every
 build) and nginx's `try_files $uri $uri.html $uri/ /index.html` serves the
 static file for `/schools/{id}` directly, falling back to the SPA only for a
-school not yet (re)generated. Rankings/guide pages remain SPA-only for now —
-far fewer pages, less SEO-critical than the individual school pages.
+school not yet (re)generated.
+
+`pipeline/seo_pages.py` extends the same idea past the school pages:
+`/cities/{st}/{slug}` (18,771 pages), `/states/{st}` (52), `/states`,
+`/methodology`, plus `sitemap.xml` (sharded, ~120K URLs) and `robots.txt` are
+now generated static HTML too, via `generate-geo-pages` and `generate-sitemap`.
+School pages cross-link into them — an "Other schools in this district" peer
+comparison, the school's district rank, and links up to its city/state and the
+methodology page — so the ~100K school pages are internally linked rather than
+orphaned. Pipeline order gains `generate-geo-pages` then `generate-sitemap`
+after `generate-static-pages` (sitemap last, since it enumerates what the two
+generators wrote), and `scripts/sync_to_vps.sh` runs all three in that order.
+Only the search and guide pages remain SPA-only.
 
 Verify a deploy actually fixed this with a plain fetch (no browser/JS), e.g.
 `curl -s https://schoolsafetyindex.com/schools/{id} | grep '<title>'` should
@@ -188,7 +197,8 @@ the same inversion pitfall for the ZHVI affordability percentile.
 
 - `GET /api/schools/search?q=&state=&limit=` — name/city/district search
 - `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
-  mix, peer comparison, breakdown rows, trend, verdict)
+  mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
+  `district_rank` for the district comparison shown on the static pages)
 - `GET /api/schools/{nces_school_id}/trend` — score history for that school
 - `GET /api/stats` — DB summary counts
 
@@ -209,18 +219,40 @@ the same inversion pitfall for the ZHVI affordability percentile.
 
 ## VPS deployment
 
-**Live at https://schoolsafetyindex.com** (and `www.`). See `vps_todo.md` for
-the full deployment checklist and history. Deploys as a second site alongside
-OtherProject on the same VPS (`<VPS_HOST>`), following the multi-site
-convention documented in `<other-project>/CLAUDE.md`: own `/opt`
-dir, own conda env, own systemd unit, own nginx server block, port 8001.
+**Live at https://schoolsafetyindex.com** (and `www.`).
 
-nginx disambiguates the two sites by `server_name`: OtherProject's block
-still claims the bare IP + catch-all (`<VPS_HOST> _;`, unchanged), this
-project's block matches only `schoolsafetyindex.com`/`www.schoolsafetyindex.com`
-by exact hostname — no conflict. TLS via certbot, cert expires 2026-10-17
-(auto-renews). Domain registered/DNS hosted at Cloudflare, DNS-only mode
-(not proxied) so certbot's HTTP-01 challenge reaches the origin directly.
+> **Server-level conventions live on the VPS at `/opt/_platform/README.md`** —
+> port registry, isolation model, `new-site.sh`, `audit.sh`. That is the source
+> of truth for anything not specific to this project, and it sits outside
+> `/opt/<project>` so no rsync can overwrite it. The older multi-site notes in
+> OtherProject's `CLAUDE.md` are superseded by it.
+
+Second site on the shared VPS (`<VPS_HOST>`), port 8001. Own `/opt` dir, own
+conda env, own systemd unit, own nginx server block. See `vps_todo.md` for this
+project's own deployment history.
+
+**Runs as system user `schoolsafety`** (changed 2026-08-02 — it previously ran
+as `www-data`, the same user as nginx, which meant an nginx compromise could
+write this app's database). The systemd unit is sandboxed: `ProtectSystem=strict`
+with `ReadWritePaths=/opt/school-safety-db/data`, so `data/` is the only
+writable path.
+
+Permissions that matter here:
+- `frontend/dist` **must stay world-readable** (`755` dirs / `644` files) —
+  nginx serves those 102k pre-rendered pages off disk as `www-data`. Tightening
+  that tree 403s the public site.
+- `.env` is `600` and `data/*.db` is `640`, both owned by `schoolsafety`.
+  nginx never opens them.
+
+nginx routing: `/etc/nginx/sites-available/00-default` is the server-wide
+catch-all and rejects unknown Host headers and bare-IP requests on both :80 and
+:443 — this project's block matches only its two exact hostnames. (Before
+2026-08-02 there was no `default_server` on 443, so `https://<VPS_HOST>` and
+any unknown-Host HTTPS request served *this* site by fallthrough.)
+
+TLS via certbot, cert expires 2026-10-17 (auto-renews via `certbot.timer`).
+Domain registered/DNS hosted at Cloudflare, DNS-only mode (not proxied) so
+certbot's HTTP-01 challenge reaches the origin directly.
 
 ## Testing
 

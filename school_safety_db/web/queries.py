@@ -105,6 +105,17 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         district_avg = get_district_avg(conn, school["nces_lea_id"], school_year)
         state_avg = get_state_avg(conn, school["state"], school_year)
 
+    peers = []
+    district_rank = None
+    if school_year:
+        peers = get_district_peers(
+            conn, nces_school_id, school["nces_lea_id"], school_year
+        )
+        if scores and scores.get("scoreable") and scores.get("safety_score") is not None:
+            district_rank = get_district_rank(
+                conn, school["nces_lea_id"], school_year, scores["safety_score"]
+            )
+
     per_k = []
     if scores and scores.get("serious_per_1k") is not None:
         per_k.append({"name": "This school", "value": round(scores["serious_per_1k"], 1)})
@@ -134,8 +145,51 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         "perK": per_k,
         "rows": rows,
         "trend": trend,
+        "peers": peers,
+        "district_rank": district_rank,
         "verdict": build_verdict(scores, district_avg, state_avg),
     }
+
+
+def get_district_peers(
+    conn: sqlite3.Connection, nces_school_id: str, nces_lea_id: str, school_year: str, limit: int = 8
+) -> list[dict]:
+    """Other schools in the same district, best-scored first, for the
+    comparison section on school pages. NULL-score schools sort last
+    (DESC puts SQLite NULLs after 1/0)."""
+    rows = conn.execute(
+        """
+        SELECT s.nces_school_id, s.name, s.city, s.grade_low, s.grade_high,
+               sc.safety_score, sc.transparency_grade, sc.scoreable
+        FROM schools s
+        LEFT JOIN scores sc ON sc.nces_school_id = s.nces_school_id
+            AND sc.school_year = ?
+        WHERE s.nces_lea_id = ? AND s.nces_school_id != ?
+        ORDER BY sc.scoreable DESC, sc.safety_score DESC, s.name
+        LIMIT ?
+        """,
+        (school_year, nces_lea_id, nces_school_id, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_district_rank(
+    conn: sqlite3.Connection, nces_lea_id: str, school_year: str, safety_score: float
+) -> dict | None:
+    """This school's rank among the district's scoreable schools (1 = safest)."""
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS total,
+               SUM(CASE WHEN sc.safety_score > ? THEN 1 ELSE 0 END) AS above
+        FROM scores sc
+        JOIN schools s ON s.nces_school_id = sc.nces_school_id
+        WHERE s.nces_lea_id = ? AND sc.school_year = ? AND sc.scoreable = 1
+        """,
+        (safety_score, nces_lea_id, school_year),
+    ).fetchone()
+    if row is None or not row["total"]:
+        return None
+    return {"rank": (row["above"] or 0) + 1, "total": row["total"]}
 
 
 def get_incident_rows(conn: sqlite3.Connection, nces_school_id: str, school_year: str) -> list[dict]:

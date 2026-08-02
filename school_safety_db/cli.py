@@ -6,7 +6,7 @@ import typer
 
 from school_safety_db.config import settings
 from school_safety_db.database import get_conn, init_db
-from school_safety_db.pipeline import ccd, crdc_process, geocode, loader, rankings, seed, static_pages, zhvi
+from school_safety_db.pipeline import ccd, crdc_process, geocode, loader, rankings, seed, seo_pages, static_pages, zhvi
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
 
@@ -181,6 +181,37 @@ def generate_static_pages(
         result = static_pages.generate_all_school_pages(conn, out)
         typer.echo(f"Wrote {result['pages_written']:,} static pages to {out} "
                     f"(of {result['total_schools']:,} schools)")
+    finally:
+        conn.close()
+
+
+@app.command("generate-geo-pages")
+def generate_geo_pages(
+    out: str = typer.Option("frontend/dist", "--out", help="Built frontend dist dir"),
+):
+    """Render static city pages (/cities/{st}/{slug}), state ranking pages
+    (/states/{st}), the states index (/states) and the methodology page
+    (/methodology). Same run-AFTER-`npm run build` rule as
+    generate-static-pages — vite empties dist/."""
+    conn = get_conn()
+    try:
+        result = seo_pages.generate_geo_pages(conn, out)
+        typer.echo(f"Wrote {result['cities']:,} city pages, {result['states']} state pages, "
+                   f"states index and methodology page to {out}")
+    finally:
+        conn.close()
+
+
+@app.command("generate-sitemap")
+def generate_sitemap(
+    out: str = typer.Option("frontend/dist", "--out", help="Built frontend dist dir"),
+):
+    """Write sitemap.xml (+ shards) and robots.txt covering every school,
+    city, and state page. Run last, after both page generators."""
+    conn = get_conn()
+    try:
+        result = seo_pages.generate_sitemap(conn, out)
+        typer.echo(f"Sitemap: {result['urls']:,} URLs in {result['shards']} shard(s) + robots.txt in {out}")
     finally:
         conn.close()
 

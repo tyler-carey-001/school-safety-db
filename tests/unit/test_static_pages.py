@@ -16,6 +16,7 @@ This is a source-text check, not a render check, on purpose — it has to work
 across a Python f-string template and a JSX tree, which share no runtime.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -40,7 +41,11 @@ SHARED_SECTIONS = [
     "What kind of incidents?",
     "Serious incidents per 1,000 students",
     "Reported incidents",
-    "How we score.",
+    # No trailing period: the static template links the phrase to the
+    # methodology page (`<a href="/methodology">How we score</a>.`), which puts
+    # the period outside the anchor and out of the matched substring. Same
+    # source-bytes-vs-rendered-text caveat as the non-reporter marker above.
+    "How we score",
 ]
 
 # Sections that legitimately exist in only one path. A reason is mandatory:
@@ -126,9 +131,13 @@ def test_free_text_fields_are_html_escaped_in_the_template(sources):
 
     # Both quote styles are in use (f-string bodies force the alternate quote),
     # so accept either rather than mandating a style this test doesn't own.
+    # A display formatter may sit between the field and _e() — `city` goes
+    # through pretty_city() to title-case ALL-CAPS source data — so allow one
+    # nested call. What matters is that _e() is the outermost thing, since a
+    # formatter returns free text just as unsafe as what it was given.
     for field in ("name", "city", "state", "district_name", "verdict"):
-        wrapped = (f"""_e(r['{field}'])""", f'''_e(r["{field}"])''')
-        assert any(w in static for w in wrapped), (
+        wrapped = re.compile(rf"""_e\(\s*(?:\w+\(\s*)?r\[['"]{field}['"]\]""")
+        assert wrapped.search(static), (
             f"r[{field!r}] is never passed through _e()"
         )
 

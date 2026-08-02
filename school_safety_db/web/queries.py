@@ -2,6 +2,7 @@
 stay thin and the SQL is easy to find/test in isolation.
 """
 
+import bisect
 import sqlite3
 
 from school_safety_db.web.narrative import build_verdict
@@ -105,6 +106,17 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         district_avg = get_district_avg(conn, school["nces_lea_id"], school_year)
         state_avg = get_state_avg(conn, school["state"], school_year)
 
+    peers = []
+    district_rank = None
+    if school_year:
+        peers = get_district_peers(
+            conn, nces_school_id, school["nces_lea_id"], school_year
+        )
+        if scores and scores.get("scoreable") and scores.get("safety_score") is not None:
+            district_rank = get_district_rank(
+                conn, school["nces_lea_id"], school_year, scores["safety_score"]
+            )
+
     per_k = []
     if scores and scores.get("serious_per_1k") is not None:
         per_k.append({"name": "This school", "value": round(scores["serious_per_1k"], 1)})
@@ -134,8 +146,51 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         "perK": per_k,
         "rows": rows,
         "trend": trend,
+        "peers": peers,
+        "district_rank": district_rank,
         "verdict": build_verdict(scores, district_avg, state_avg),
     }
+
+
+def get_district_peers(
+    conn: sqlite3.Connection, nces_school_id: str, nces_lea_id: str, school_year: str, limit: int = 8
+) -> list[dict]:
+    """Other schools in the same district, best-scored first, for the
+    comparison section on school pages. NULL-score schools sort last
+    (DESC puts SQLite NULLs after 1/0)."""
+    rows = conn.execute(
+        """
+        SELECT s.nces_school_id, s.name, s.city, s.grade_low, s.grade_high,
+               sc.safety_score, sc.transparency_grade, sc.scoreable
+        FROM schools s
+        LEFT JOIN scores sc ON sc.nces_school_id = s.nces_school_id
+            AND sc.school_year = ?
+        WHERE s.nces_lea_id = ? AND s.nces_school_id != ?
+        ORDER BY sc.scoreable DESC, sc.safety_score DESC, s.name
+        LIMIT ?
+        """,
+        (school_year, nces_lea_id, nces_school_id, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_district_rank(
+    conn: sqlite3.Connection, nces_lea_id: str, school_year: str, safety_score: float
+) -> dict | None:
+    """This school's rank among the district's scoreable schools (1 = safest)."""
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS total,
+               SUM(CASE WHEN sc.safety_score > ? THEN 1 ELSE 0 END) AS above
+        FROM scores sc
+        JOIN schools s ON s.nces_school_id = sc.nces_school_id
+        WHERE s.nces_lea_id = ? AND sc.school_year = ? AND sc.scoreable = 1
+        """,
+        (safety_score, nces_lea_id, school_year),
+    ).fetchone()
+    if row is None or not row["total"]:
+        return None
+    return {"rank": (row["above"] or 0) + 1, "total": row["total"]}
 
 
 # ----------------------------------------------------------------------
@@ -157,6 +212,22 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
 # from holding the whole corpus resident, and the cache has no invalidation.
 
 
+def _peer_sort_key(peer: dict):
+    """Reproduces SQLite's `ORDER BY sc.scoreable DESC, sc.safety_score DESC,
+    s.name` for get_district_peers. SQLite sorts NULLs first ascending, so a
+    DESC column puts them last — hence the explicit "None is biggest" ranks
+    rather than a plain negation, which would raise on None.
+    """
+    scoreable = peer["scoreable"]
+    score = peer["safety_score"]
+    name = peer["name"]
+    return (
+        2 if scoreable is None else (0 if scoreable else 1),
+        (1, 0.0) if score is None else (0, -score),
+        (name is None, name or ""),
+    )
+
+
 class ReportCache:
     """All data `get_school_report` needs, loaded once and held in memory.
 
@@ -171,9 +242,16 @@ class ReportCache:
         }
 
         # Latest scored year per school, matching get_school's MAX(school_year).
+        # scores_by_year holds the *same* dict objects keyed by (school, year) —
+        # get_district_peers joins on the requesting school's year, not each
+        # peer's latest, so the per-year index is needed as well. Sharing the
+        # objects keeps this from doubling the resident score table.
         self.scores: dict[str, dict] = {}
+        self.scores_by_year: dict[tuple[str, str], dict] = {}
         for r in conn.execute("SELECT * FROM scores ORDER BY school_year"):
-            self.scores[r["nces_school_id"]] = dict(r)  # later year overwrites
+            row = dict(r)
+            self.scores_by_year[(row["nces_school_id"], row["school_year"])] = row
+            self.scores[row["nces_school_id"]] = row  # later year overwrites
 
         self.enrollment = {
             (r["nces_school_id"], r["school_year"]): r["enrollment"]
@@ -235,8 +313,89 @@ class ReportCache:
             )
         }
 
+        # Peers and district rank are two more per-school queries in the
+        # uncached path (another ~204K over the full run). Both only ever
+        # depend on (district, year), so group the districts once here and
+        # memoize each district's ordering the first time it's asked for.
+        self._district_members: dict[str, list[dict]] = {}
+        for school in self.schools.values():
+            self._district_members.setdefault(school["nces_lea_id"], []).append(school)
+        self._peers_by_district: dict[tuple[str, str], list[dict]] = {}
+        self._rank_by_district: dict[tuple[str, str], tuple[int, list[float]]] = {}
+
     def school_ids(self) -> list[str]:
         return list(self.schools)
+
+    def _district_peers(
+        self, nces_school_id: str, nces_lea_id: str, school_year: str, limit: int = 8
+    ) -> list[dict]:
+        """In-memory equivalent of get_district_peers.
+
+        The SQL orders the whole district and only then drops the requesting
+        school, so the ordering is a property of (district, year) alone and is
+        computed once per district rather than once per school.
+        """
+        key = (nces_lea_id, school_year)
+        ordered = self._peers_by_district.get(key)
+        if ordered is None:
+            ordered = []
+            for school in self._district_members.get(nces_lea_id, ()):
+                sc = self.scores_by_year.get((school["nces_school_id"], school_year))
+                ordered.append({
+                    "nces_school_id": school["nces_school_id"],
+                    "name": school["name"],
+                    "city": school["city"],
+                    "grade_low": school["grade_low"],
+                    "grade_high": school["grade_high"],
+                    "safety_score": sc["safety_score"] if sc else None,
+                    "transparency_grade": sc["transparency_grade"] if sc else None,
+                    "scoreable": sc["scoreable"] if sc else None,
+                })
+            ordered.sort(key=_peer_sort_key)
+            self._peers_by_district[key] = ordered
+
+        # Peer dicts are shared between the schools of a district — this is a
+        # read-only batch structure, so don't mutate what comes back.
+        out = []
+        for peer in ordered:
+            if peer["nces_school_id"] == nces_school_id:
+                continue
+            out.append(peer)
+            if len(out) == limit:
+                break
+        return out
+
+    def _district_rank(
+        self, nces_lea_id: str, school_year: str, safety_score: float
+    ) -> dict | None:
+        """In-memory equivalent of get_district_rank.
+
+        `total` counts every scoreable school in the district-year, including
+        any with a NULL safety_score, because the SQL's COUNT(*) does. Those
+        NULLs are excluded from `above` for the same reason: SQL's
+        `safety_score > ?` is never true for NULL.
+        """
+        key = (nces_lea_id, school_year)
+        cached = self._rank_by_district.get(key)
+        if cached is None:
+            total = 0
+            ranked: list[float] = []
+            for school in self._district_members.get(nces_lea_id, ()):
+                sc = self.scores_by_year.get((school["nces_school_id"], school_year))
+                if not sc or not sc["scoreable"]:
+                    continue
+                total += 1
+                if sc["safety_score"] is not None:
+                    ranked.append(sc["safety_score"])
+            ranked.sort()
+            cached = (total, ranked)
+            self._rank_by_district[key] = cached
+
+        total, ranked = cached
+        if not total:
+            return None
+        above = len(ranked) - bisect.bisect_right(ranked, safety_score)
+        return {"rank": above + 1, "total": total}
 
     def report(self, nces_school_id: str) -> dict | None:
         """Identical output to get_school_report(conn, nces_school_id)."""
@@ -271,6 +430,17 @@ class ReportCache:
             district_avg = self.district_avg.get((school["nces_lea_id"], school_year))
             state_avg = self.state_avg.get((school["state"], school_year))
 
+        peers = []
+        district_rank = None
+        if school_year:
+            peers = self._district_peers(
+                nces_school_id, school["nces_lea_id"], school_year
+            )
+            if scores and scores.get("scoreable") and scores.get("safety_score") is not None:
+                district_rank = self._district_rank(
+                    school["nces_lea_id"], school_year, scores["safety_score"]
+                )
+
         per_k = []
         if scores and scores.get("serious_per_1k") is not None:
             per_k.append({"name": "This school", "value": round(scores["serious_per_1k"], 1)})
@@ -298,6 +468,8 @@ class ReportCache:
             "perK": per_k,
             "rows": rows,
             "trend": self.trend.get(nces_school_id, []),
+            "peers": peers,
+            "district_rank": district_rank,
             "verdict": build_verdict(scores, district_avg, state_avg),
         }
 

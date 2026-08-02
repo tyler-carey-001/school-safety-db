@@ -36,6 +36,26 @@ log "--- Generating static school pages ---"
   python -m school_safety_db generate-static-pages
 )
 
+# City/state/methodology pages — same dist/-emptying constraint as above, and
+# they cross-link with the school pages, so run after generate-static-pages.
+log "--- Generating geo (city/state) + methodology pages ---"
+(
+  source "$(conda info --base)/etc/profile.d/conda.sh"
+  conda activate school-safety-db
+  cd "$LOCAL_PROJECT"
+  python -m school_safety_db generate-geo-pages
+)
+
+# sitemap.xml (sharded) + robots.txt — must run LAST, after every page that it
+# needs to enumerate has been written to dist/.
+log "--- Generating sitemap + robots.txt ---"
+(
+  source "$(conda info --base)/etc/profile.d/conda.sh"
+  conda activate school-safety-db
+  cd "$LOCAL_PROJECT"
+  python -m school_safety_db generate-sitemap
+)
+
 log "--- Syncing app code + built frontend ---"
 ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "mkdir -p $VPS_PATH"
 rsync -avz --update \
@@ -63,11 +83,13 @@ rsync -avz --checksum \
   "$VPS_USER@$VPS_HOST:$VPS_PATH/data/"
 
 # rsync (run over an SSH session as root) preserves the LOCAL file's owner —
-# the service runs as www-data and calls init_db() on every startup, so a
-# root/other-uid-owned db file makes it crash-loop with "attempt to write a
-# readonly database." Must re-chown after every DB sync, not just once at
-# initial deploy.
-ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "chown -R www-data:www-data $VPS_PATH/data"
+# the service runs as `schoolsafety` (changed 2026-08-02; it used to be
+# www-data) and calls init_db() on every startup, so a root/other-uid-owned db
+# file makes it crash-loop with "attempt to write a readonly database." Must
+# re-chown after every DB sync, not just once at initial deploy. Keep this user
+# in sync with the systemd unit's User= — chowning to the wrong user is exactly
+# what causes that crash-loop.
+ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "chown -R schoolsafety:schoolsafety $VPS_PATH/data"
 
 ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "systemctl start school-safety-db && echo 'service restarted'"
 

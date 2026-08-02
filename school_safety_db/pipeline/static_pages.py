@@ -24,6 +24,7 @@ dependency for one thing" pattern (see AffordableSafePage.jsx).
 import html
 import json
 import os
+import re
 
 from school_safety_db.web import queries
 
@@ -39,6 +40,85 @@ COLORS = {
 }
 MIX_COLOR = {"serious": COLORS["serious"], "moderate": COLORS["caution"], "minor": COLORS["safe"]}
 MIX_LABEL = {"serious": "Serious / violent", "moderate": "Moderate", "minor": "Minor / conduct"}
+
+
+STATE_NAMES = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
+    "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia",
+    "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois",
+    "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
+    "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota",
+    "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+    "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon",
+    "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota",
+    "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia",
+    "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
+    "PR": "Puerto Rico",
+}
+
+
+def state_name(code: str) -> str:
+    return STATE_NAMES.get(code, code)
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+
+
+def pretty_city(name: str) -> str:
+    """Source data casing is often ALL CAPS ('RENO'); title-case those for
+    display, leave mixed-case names ('McKees Rocks') alone."""
+    if name and name.isupper():
+        return name.title()
+    return name or ""
+
+
+def city_slug_map(conn) -> dict:
+    """Deterministic {(state, UPPER(TRIM(city))): url_slug} for every city that
+    has at least one school. Groups exactly like pipeline/rankings.py (state +
+    upper-trimmed city — see CLAUDE.md on name collisions). Rare same-state
+    slug collisions ("ST. LOUIS" vs "ST LOUIS") get -2/-3 suffixes in sorted
+    order, so the mapping is stable across runs. Must be the single source of
+    slugs for BOTH generating city pages and linking to them from school pages."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT state, UPPER(TRIM(city)) AS city_key
+        FROM schools
+        WHERE city IS NOT NULL AND TRIM(city) != ''
+        ORDER BY state, city_key
+        """
+    ).fetchall()
+    mapping: dict = {}
+    used: dict = {}
+    for row in rows:
+        st, key = row["state"], row["city_key"]
+        base = slugify(key)
+        if not base:
+            continue
+        n = used.get((st, base), 0)
+        mapping[(st, key)] = base if n == 0 else f"{base}-{n + 1}"
+        used[(st, base)] = n + 1
+    return mapping
+
+
+def city_url(state: str, slug: str) -> str:
+    return f"/cities/{state.lower()}/{slug}"
+
+
+def state_url(state: str) -> str:
+    return f"/states/{state.lower()}"
+
+
+def score_chip(score, scoreable) -> str:
+    """Small colored score badge used in school-list tables (peer section here,
+    city/state pages in seo_pages.py)."""
+    color = _score_color(score, scoreable)
+    label = str(round(score)) if (scoreable and score is not None) else "—"
+    return (
+        f'<span style="display:inline-block;min-width:34px;text-align:center;font-weight:700;'
+        f'font-size:13px;color:#fff;background:{color};border-radius:6px;padding:3px 8px;">{label}</span>'
+    )
 
 
 def _score_color(score, scoreable):
@@ -57,7 +137,7 @@ def _e(value) -> str:
 
 
 def _meta_description(r: dict) -> str:
-    loc = f"{r['city']}, {r['state']}" if r["city"] else r["state"]
+    loc = f"{pretty_city(r['city'])}, {r['state']}" if r["city"] else r["state"]
     if r["scoreable"]:
         return (
             f"{r['name']} in {loc} has a safety score of {round(r['safety_score'])}/100 "
@@ -140,8 +220,60 @@ def _incident_table_html(rows: list) -> str:
     )
 
 
-def render_school_page(r: dict) -> str:
-    """r is the exact dict shape returned by queries.get_school_report()."""
+def _peers_section_html(r: dict, city_slug: str | None) -> str:
+    """Comparison table of other schools in the same district — the top thing
+    a parent (or agent) does next after reading one school's report. Also the
+    internal-link mesh that lets crawlers walk between the ~100K pages."""
+    peers = r.get("peers") or []
+    if not peers:
+        return ""
+
+    rank_line = ""
+    dr = r.get("district_rank")
+    if dr and dr["total"] > 1:
+        rank_line = (
+            f'<p style="font-size:13.5px;margin:0 0 12px;color:{COLORS["mutedSolid"]};">'
+            f'{_e(r["name"])} ranks <strong style="color:{COLORS["ink"]};">#{dr["rank"]} of '
+            f'{dr["total"]}</strong> scoreable schools in this district.</p>'
+        )
+
+    trs = []
+    for p in peers:
+        grades = f"{_e(p['grade_low'])}–{_e(p['grade_high'])}" if p["grade_low"] and p["grade_high"] else ""
+        trs.append(
+            f'<tr style="border-top:1px solid {COLORS["line"]};">'
+            f'<td style="padding:8px 6px;"><a href="/schools/{_e(p["nces_school_id"])}" '
+            f'style="font-weight:600;text-decoration:none;">{_e(p["name"])}</a></td>'
+            f'<td style="padding:8px 6px;color:{COLORS["mutedSolid"]};font-size:12.5px;">{grades}</td>'
+            f'<td style="padding:8px 6px;text-align:right;">{score_chip(p["safety_score"], p["scoreable"])}</td>'
+            f'<td style="padding:8px 6px;text-align:right;font-weight:600;">{_e(p["transparency_grade"] or "")}</td></tr>'
+        )
+
+    city_link = ""
+    if city_slug and r["city"]:
+        city_link = (
+            f'<p style="margin:12px 0 0;font-size:13px;">'
+            f'<a href="{city_url(r["state"], city_slug)}" style="font-weight:600;">'
+            f'All schools in {_e(pretty_city(r["city"]))}, {_e(r["state"])} →</a></p>'
+        )
+
+    return f"""
+    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+      <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 10px;">Other schools in this district</h2>
+      {rank_line}
+      <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+        <thead><tr style="text-align:left;color:{COLORS['mutedSolid']};font-size:11.5px;letter-spacing:0.08em;">
+        <th>SCHOOL</th><th>GRADES</th><th style="text-align:right;">SCORE</th><th style="text-align:right;">GRADE</th></tr></thead>
+        <tbody>{''.join(trs)}</tbody>
+      </table>
+      {city_link}
+    </section>"""
+
+
+def render_school_page(r: dict, city_slug: str | None = None) -> str:
+    """r is the exact dict shape returned by queries.get_school_report().
+    city_slug (from city_slug_map) enables the link to this school's city
+    page; None (e.g. API-only callers, tests) simply omits it."""
     url = f"{BASE_URL}/schools/{r['nces_school_id']}"
     title = f"{r['name']} — Safety Score & Report | {SITE_NAME}"
     description = _meta_description(r)
@@ -154,7 +286,7 @@ def render_school_page(r: dict) -> str:
     if r["enrollment"]:
         loc_bits.append(f"{r['enrollment']:,} students")
     if r["city"]:
-        loc_bits.append(f"{_e(r['city'])}, {_e(r['state'])}")
+        loc_bits.append(f"{_e(pretty_city(r['city']))}, {_e(r['state'])}")
     subtitle = " · ".join(loc_bits)
 
     # These pages intentionally ship zero required JS (that's the whole
@@ -254,6 +386,20 @@ def render_school_page(r: dict) -> str:
             f"and flag the data instead.</div>"
         )
 
+    peers_section = _peers_section_html(r, city_slug)
+
+    geo_links = []
+    if city_slug and r["city"]:
+        geo_links.append(
+            f'<a href="{city_url(r["state"], city_slug)}">Schools in {_e(pretty_city(r["city"]))}, {_e(r["state"])}</a>'
+        )
+    geo_links.append(f'<a href="{state_url(r["state"])}">{_e(state_name(r["state"]))} school safety rankings</a>')
+    geo_links.append('<a href="/methodology">How scores work</a>')
+    breadcrumb_line = (
+        f'<div class="no-print" style="font-size:13px;margin-bottom:18px;color:{COLORS["mutedSolid"]};">'
+        + " · ".join(geo_links) + "</div>"
+    )
+
     per_k_section = ""
     if r["perK"]:
         per_k_section = f"""
@@ -285,14 +431,19 @@ def render_school_page(r: dict) -> str:
   body {{ margin:0; background:{COLORS['paper']}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS['ink']}; }}
   a {{ color:{COLORS['ink']}; }}
   nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin-right:20px; }}
+  /* Agents print these to hand to clients — strip chrome, keep the report. */
+  @media print {{
+    nav, .no-print, #school-map {{ display:none !important; }}
+    body {{ background:#fff; }}
+  }}
 </style>
 </head>
 <body>
 <nav style="border-bottom:1px solid {COLORS['line']};background:{COLORS['card']};padding:14px 16px;text-align:center;">
-  <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a>
+  <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a><a href="/methodology">How It Works</a>
 </nav>
 <div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;">
-  <a href="/" style="font-size:13px;color:{COLORS['mutedSolid']};text-decoration:none;">← Back to search</a>
+  <a href="/" class="no-print" style="font-size:13px;color:{COLORS['mutedSolid']};text-decoration:none;">← Back to search</a>
   <div style="margin-top:12px;">
     <div style="font-size:11.5px;letter-spacing:0.16em;font-weight:700;color:{COLORS['mutedSolid']};margin-bottom:18px;">
       SCHOOL SAFETY REPORT · {_e(r['school_year'] or 'no data yet')}
@@ -320,9 +471,11 @@ def render_school_page(r: dict) -> str:
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Reported incidents</h2>
       {_incident_table_html(r['rows'])}
     </section>
+    {peers_section}
+    {breadcrumb_line}
 
     <footer style="font-size:12.5px;color:{COLORS['mutedSolid']};line-height:1.6;padding:6px 4px;">
-      <strong style="color:{COLORS['ink']};">How we score.</strong> Scores weight serious, hard-to-hide incidents
+      <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a>.</strong> Scores weight serious, hard-to-hide incidents
       (weapons, assaults, arrests, law-enforcement referrals) most heavily, normalize per 1,000 students, and shrink
       small-school rates toward district averages. The transparency grade is separate: it measures reporting
       completeness, and statistically implausible zero-reports get flagged, not rewarded. Sources: U.S. Dept. of
@@ -352,14 +505,17 @@ def generate_all_school_pages(conn, out_dir: str, progress_every: int = 10_000) 
 
     cache = queries.ReportCache(conn)
     ids = cache.school_ids()
+    slugs = city_slug_map(conn)
 
     written = 0
     for i, nces_id in enumerate(ids, 1):
         report = cache.report(nces_id)
         if report is None:
             continue
+        city_key = (report["city"] or "").strip().upper()
+        city_slug = slugs.get((report["state"], city_key)) if city_key else None
         with open(os.path.join(out_dir, f"{nces_id}.html"), "w", encoding="utf-8") as f:
-            f.write(render_school_page(report))
+            f.write(render_school_page(report, city_slug=city_slug))
         written += 1
         if progress_every and i % progress_every == 0:
             print(f"  {i:,}/{len(ids):,} pages…")

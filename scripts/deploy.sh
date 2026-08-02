@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# deploy.sh — build & deploy from the VPS dev copy to production, on the VPS.
+#
+# This replaces the Mac-side sync_to_vps.sh (retired 2026-08-02 when the VPS
+# became the primary dev machine — see CLAUDE.md "VPS-primary development").
+# Flow: test -> build SPA -> sync code+SPA to prod -> regenerate static pages
+# against the PROD database -> restart the API -> health-check.
+#
+# Layout assumptions:
+#   dev  = /opt/school-safety-db-dev   (this repo, .venv, dev DB copy)
+#   prod = /opt/school-safety-db       (nginx serves frontend/dist, systemd
+#                                       unit runs the conda env's python)
+#
+# Page generation runs IN PROD, against prod's .env/DB, and intentionally
+# happens in-place (files are overwritten one by one, never a dist/ wipe) so
+# the live site keeps serving throughout the ~7-minute regeneration.
+
+set -euo pipefail
+umask 022
+
+DEV=/opt/school-safety-db-dev
+PROD=/opt/school-safety-db
+PY_DEV="$DEV/.venv/bin/python"
+PY_PROD=/opt/miniconda3/envs/school-safety-db/bin/python
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+log "1/6 Tests (dev venv, dev DB)"
+(cd "$DEV" && "$PY_DEV" -m pytest tests/ -q)
+
+log "2/6 Frontend build (vite)"
+(cd "$DEV/frontend" && npm run build)
+
+log "3/6 Sync code + built SPA to prod"
+# Code: no --delete at the top level (prod keeps its data/ and .env); the
+# package dir itself does get --delete so removed modules don't linger.
+rsync -a --delete "$DEV/school_safety_db/" "$PROD/school_safety_db/"
+rsync -a --delete "$DEV/tests/" "$PROD/tests/"
+rsync -a "$DEV/pyproject.toml" "$DEV/CLAUDE.md" "$PROD/"
+rsync -a "$DEV/scripts/" "$PROD/scripts/"
+rsync -a "$DEV/sql/" "$PROD/sql/"
+rsync -a "$DEV/deploy/" "$PROD/deploy/"
+# SPA build: hashed bundles under assets/ can be --delete'd safely; the new
+# index.html referencing them lands in the same step. Generated pages
+# (schools/, cities/, states/, sitemap*) live only in prod and are untouched.
+rsync -a --delete "$DEV/frontend/dist/assets/" "$PROD/frontend/dist/assets/"
+rsync -a "$DEV/frontend/dist/index.html" "$PROD/frontend/dist/index.html"
+
+log "4/6 Refresh prod install (picks up dependency changes, if any)"
+"$PY_PROD" -m pip install -q -e "$PROD" >/dev/null
+
+log "5/6 Regenerate static pages against prod DB (~7 min)"
+(cd "$PROD" \
+  && "$PY_PROD" -m school_safety_db generate-static-pages \
+  && "$PY_PROD" -m school_safety_db generate-geo-pages \
+  && "$PY_PROD" -m school_safety_db generate-sitemap)
+
+log "6/6 Restart API + health checks"
+systemctl restart school-safety-db
+sleep 2
+systemctl is-active --quiet school-safety-db || { echo "SERVICE NOT ACTIVE"; exit 1; }
+curl -fsS -o /dev/null http://127.0.0.1:8001/api/stats
+curl -fsS -o /dev/null https://schoolsafetyindex.com/robots.txt
+curl -fsS https://schoolsafetyindex.com/states | grep -q "School safety by state"
+
+log "Deploy complete."

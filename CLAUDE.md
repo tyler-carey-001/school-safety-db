@@ -1,11 +1,31 @@
 # School Safety DB - Project Notes
 
-## Environment
+## Environment — VPS-primary development (as of 2026-08-02)
 
-- **Conda env**: `school-safety-db` (Python 3.12)
-- **Activate**: `conda activate school-safety-db`
-- **Install**: `pip install -e ".[dev]"` (editable mode, from project root)
-- **Project root**: `<repo>/`
+**The VPS is the primary dev machine.** The Mac (old project root
+`<repo>/`) is retired to "just a
+keyboard" — don't develop there, and never run its old `sync_to_vps.sh`
+again (superseded by `scripts/deploy.sh`; kept only for history).
+
+- **Dev copy**: `/opt/school-safety-db-dev` — git clone of
+  `github.com/tyler-carey-001/school-safety-db` (private; auth via the
+  `~/.ssh/github_deploy` key, write access enabled)
+- **Dev python**: `.venv/` inside the dev copy (Python 3.12, created from the
+  conda interpreter, `pip install -e ".[dev]"`). Never `pip install -e` the
+  dev tree into the prod conda env `school-safety-db` — that would flip the
+  live service to importing dev code.
+- **Dev DB**: `data/school_safety.db` inside the dev copy (sqlite `.backup`
+  of prod; can be rebuilt from scratch from `/opt/data-raw` CSVs to exercise
+  the loaders)
+- **Prod**: `/opt/school-safety-db` — conda env `school-safety-db`, systemd
+  unit, nginx. Only `scripts/deploy.sh` should write here.
+- **Deploy**: `bash scripts/deploy.sh` (run as root from anywhere) — tests →
+  vite build → sync code+SPA to prod → regenerate all static pages against
+  prod DB → restart API → health checks. ~8 min end-to-end, site stays up.
+- **Node**: v18 via apt on the VPS (vite 5.4 supports it). Peak build RSS
+  ~333 MB — fine on this 1.9 GB box.
+- **Push after every session**: `git push` — GitHub is the offsite copy; the
+  VPS is otherwise the only machine with this code.
 
 ## What this is
 

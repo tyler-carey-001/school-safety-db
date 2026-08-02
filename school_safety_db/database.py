@@ -20,10 +20,20 @@ def get_conn() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """Create tables (idempotent — schema.sqlite.sql uses IF NOT EXISTS/OR IGNORE)."""
+    """Create tables (idempotent — schema.sqlite.sql uses IF NOT EXISTS/OR IGNORE).
+
+    Note what this does NOT do: because every statement in schema.sqlite.sql is
+    `IF NOT EXISTS`, this can create a missing table but can never add a column
+    to an existing one. Schema *changes* go through numbered migrations —
+    `school-safety-db migrate`, see school_safety_db/migrations.py. This
+    function only stamps the baseline version so migrations know where to start.
+    """
+    from school_safety_db import migrations
+
     conn = get_conn()
     try:
         conn.executescript(SCHEMA_PATH.read_text())
         conn.commit()
+        migrations.ensure_baseline(conn)
     finally:
         conn.close()

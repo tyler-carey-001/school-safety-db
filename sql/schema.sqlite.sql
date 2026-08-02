@@ -23,6 +23,19 @@
 
 PRAGMA foreign_keys = ON;
 
+-- ---------- Schema migrations ----------
+-- init_db() runs this whole file with CREATE TABLE IF NOT EXISTS on every
+-- service start, which means it can create a *missing* table but will never
+-- ALTER an existing one. Any column added to a table below is therefore
+-- invisible to an already-deployed database. Numbered migrations in
+-- sql/migrations/ close that gap; see school_safety_db/migrations.py.
+-- Version 0 = "the schema in this file as of the initial deploy".
+CREATE TABLE IF NOT EXISTS schema_version (
+    version     INTEGER PRIMARY KEY,
+    name        TEXT,
+    applied_at  TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ---------- Reference: schools (spine from NCES CCD) ----------
 CREATE TABLE IF NOT EXISTS schools (
     nces_school_id   CHAR(12) PRIMARY KEY,

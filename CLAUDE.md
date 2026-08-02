@@ -43,7 +43,10 @@ This project is the real, buildable version of those ideas.
 All via `python -m school_safety_db <command>`.
 
 ```
-init                       Create tables + seed reference data (idempotent)
+init                       Create tables + seed reference data + run migrations (idempotent)
+migrate                     Apply pending schema migrations from sql/migrations/
+  --dry-run                  List pending migrations without applying
+  --check                    Also diff this DB vs a fresh schema.sqlite.sql build; exit 1 on drift
 download-ccd                Print manual download instructions for NCES CCD
 load-ccd                    Load CCD directory + membership CSVs -> schools/school_years
   --directory-file PATH
@@ -58,6 +61,11 @@ process-crdc                CRDC CSVs -> incidents_normalized.csv + scores.csv
 load-incidents               Load process-crdc's output CSVs into incidents/scores
   --incidents-csv PATH
   --scores-csv PATH
+compute-scores               Recompute scores from the DATABASE (not the CRDC CSVs)
+  --school-year YYYY-YY
+  --dry-run                  Compute and report without writing
+  --verify                   Diff against stored scores, per field; exit 1 on a
+                              mismatch in the exact fields
 download-zhvi                Download Zillow's City ZHVI CSV (fully scriptable, no manual step)
   --out PATH                  (default data/raw/zhvi/City_zhvi_..._month.csv)
 load-zhvi                    Load a downloaded ZHVI CSV into home_values_zhvi
@@ -85,10 +93,60 @@ serve                        Launch FastAPI web server
 init -> download-ccd (manual) + load-ccd -> download-crdc (manual)
      -> process-crdc --list-columns -> [reconcile COLUMN_MAP vs real codebook]
      -> process-crdc -> load-incidents
+     -> compute-scores            # optional today; the authoritative path from Phase 3
      -> download-zhvi + load-zhvi -> compute-rankings
      -> load-geocodes
      -> (frontend) npm run build -> generate-static-pages
 ```
+
+## Schema changes go through migrations, not schema.sqlite.sql alone
+
+`init_db()` executes `sql/schema.sqlite.sql`, which is written entirely in
+`CREATE TABLE IF NOT EXISTS` so it can run on every service start. That makes
+it idempotent and also **inert against an existing database**: adding a column
+to a `CREATE TABLE` there has no effect whatsoever on a DB that already has
+that table — which includes the deployed 350MB one. Editing only the schema
+file is therefore a silent no-op in production, and the classic way this bites
+is that fresh dev databases have the new column and prod doesn't.
+
+So every post-deploy schema change is *two* edits: `sql/schema.sqlite.sql` (the
+canonical shape of a fresh DB) **and** a numbered `sql/migrations/NNN_name.sql`
+(bringing an existing DB to the same shape). `migrate --check` diffs a live DB
+against a fresh build of the schema file and exits non-zero on drift — run it
+before a deploy. See `school_safety_db/migrations.py`. Forward-only by design:
+the rollback path is the pre-migration DB file, since `sync_to_vps.sh` already
+stops the service and rsyncs the DB wholesale.
+
+## Scoring reads the database, not the CRDC CSVs
+
+`compute_scores` used to live in `crdc_process.py`, so changing a formula meant
+re-parsing 800MB of CRDC CSVs. It now lives in `pipeline/scoring.py` and reads
+`incidents ⋈ schools ⋈ school_years` — a ~4-second job. That also lets scoring
+see columns CRDC doesn't ship (county FIPS, locale, virtual flags), which the
+v2 method needs.
+
+The port is behaviorally verbatim for METHOD_VERSION 0.2.0, and deliberately
+so: v2's diffs should be attributable to the new method, not the move. Two
+things verify that — `tests/unit/test_scoring.py::
+test_db_scorer_matches_legacy_scorer_field_for_field` drives both scorers from
+one fixture and requires identical output, and `compute-scores --verify` diffs
+against the stored table.
+
+**Expect `--verify` to report differences on the real DB, and know why.**
+`loader.load_incidents` drops 2,756 schools CRDC covers that aren't in our CCD
+load, so this path scores 95,254 where the CSV path scored 98,011. A smaller
+pool moves the `safety_score` percentile (mean 0.18, p99 0.5) and changes the
+*district aggregates* — `d_rate` and `exp_all` — for the 619 districts that
+lost a member. Restricting the comparison to the 86,484 schools in unaffected
+districts gives **exactly zero** mismatches on `serious_per_1k`,
+`transparency_grade`, and `scoreable`. That is the evidence the port is clean;
+it is a pool artifact, not a method change.
+
+`process-crdc` still emits scores.csv even though `compute-scores` supersedes
+its scoring content, because `loader.load_scores` is currently the only thing
+that populates `school_years.enrollment` (from CRDC's Enrollment module).
+Dropping scores.csv before enrollment has its own load path would leave
+scoring with nothing to divide by.
 
 ## Map
 
@@ -107,7 +165,14 @@ first, deployed, and was invisible on the live site because the static page
 (built earlier for crawlability) took precedence and had no map at all.
 **Any future feature added to `SchoolReportPage.jsx` needs the equivalent
 built into `pipeline/static_pages.py` too, or it will silently never be seen
-in production.** The static pages now embed their own map as a progressive
+in production.** This is now enforced rather than remembered:
+`tests/unit/test_static_pages.py` greps both files for every user-visible
+section and fails if either lacks one. An intentional divergence has to be
+declared in `KNOWN_DIVERGENCES` with a written reason — and a second test
+fails once a declared divergence is resolved, so the allowlist can't rot into
+stale excuses. It already documents one real gap: the **Trend** card is
+React-only (only one CRDC year is loaded, so the chart is a single point), and
+is therefore invisible on every production page today. The static pages now embed their own map as a progressive
 enhancement — vanilla Leaflet loaded from a CDN (unpkg, no SRI hash since we
 can't safely hand-verify one — see code comment), rendered into a
 `#school-map` div via an inline `<script>`. Core content (the "Open in
@@ -231,6 +296,16 @@ python -m pytest tests/ -v
 
 - `tests/unit/test_crdc_process.py` — column matching, reserve-code cleaning,
   and the non-reporter transparency-grade behavior (the core trust feature)
+- `tests/unit/test_scoring.py` — DB-scorer/legacy-scorer parity, plus two
+  tests that deliberately **lock in known v0.2.0 defects** so the v2 fix is
+  provably a fix: a silent single-school (charter) district scoring as the
+  safest school in the pool, and a missing module scoring as a zero. When
+  METHOD_VERSION 1.0.0 lands, invert those two rather than deleting them.
+- `tests/unit/test_migrations.py` — version ordering, no-replay against a
+  pre-migrations DB, rollback on failure, and schema-file drift detection
+- `tests/unit/test_queries_cache.py` — `ReportCache` must return byte-identical
+  reports to `get_school_report`; the static-page generator depends on it
+- `tests/unit/test_static_pages.py` — React/static section parity (rule #10)
 - `tests/unit/test_loader.py` — CSV -> SQLite upsert correctness, orphan
   school ID skipping
 - `tests/web/test_api.py` — FastAPI endpoint behavior, including that a

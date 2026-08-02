@@ -4,9 +4,12 @@ from typing import Optional
 
 import typer
 
+from school_safety_db import migrations
 from school_safety_db.config import settings
-from school_safety_db.database import get_conn, init_db
-from school_safety_db.pipeline import ccd, crdc_process, geocode, loader, rankings, seed, static_pages, zhvi
+from school_safety_db.database import SCHEMA_PATH, get_conn, init_db
+from school_safety_db.pipeline import (
+    ccd, crdc_process, geocode, loader, rankings, scoring, seed, static_pages, zhvi,
+)
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
 
@@ -18,9 +21,62 @@ def init():
     conn = get_conn()
     try:
         seed.seed_reference_tables(conn)
+        result = migrations.migrate(conn)
+        if result["applied"]:
+            for version, name in result["applied"]:
+                typer.echo(f"  applied migration {version:03d}_{name}")
     finally:
         conn.close()
     typer.echo("Database initialized.")
+
+
+@app.command()
+def migrate(
+    dry_run: bool = typer.Option(False, "--dry-run", help="List pending migrations without applying them"),
+    check: bool = typer.Option(
+        False, "--check",
+        help="Also diff this DB against a fresh one built from schema.sqlite.sql; "
+             "exit 1 on drift (a column added to the schema file with no matching migration)",
+    ),
+):
+    """Apply pending schema migrations from sql/migrations/.
+
+    `init` runs this too. Needed as its own command because init_db()'s
+    CREATE TABLE IF NOT EXISTS can never alter an already-deployed table —
+    see school_safety_db/migrations.py.
+    """
+    conn = get_conn()
+    try:
+        result = migrations.migrate(conn, dry_run=dry_run)
+
+        if dry_run:
+            if result["pending"]:
+                typer.echo(f"{len(result['pending'])} pending migration(s):")
+                for version, name in result["pending"]:
+                    typer.echo(f"  {version:03d}_{name}")
+            else:
+                typer.echo("No pending migrations.")
+        elif result["applied"]:
+            for version, name in result["applied"]:
+                typer.echo(f"Applied {version:03d}_{name}")
+        else:
+            typer.echo("No pending migrations.")
+
+        typer.echo(f"Schema version: {migrations.current_version(conn)}")
+
+        if check:
+            drift = migrations.schema_drift(conn, SCHEMA_PATH.read_text())
+            if drift:
+                typer.echo("\nSchema drift vs. a fresh schema.sqlite.sql build:")
+                for table, diff in sorted(drift.items()):
+                    if diff["missing"]:
+                        typer.echo(f"  {table}: missing {sorted(diff['missing'])}")
+                    if diff["extra"]:
+                        typer.echo(f"  {table}: extra {sorted(diff['extra'])}")
+                raise typer.Exit(code=1)
+            typer.echo("Schema matches schema.sqlite.sql.")
+    finally:
+        conn.close()
 
 
 @app.command("download-ccd")
@@ -130,6 +186,63 @@ def load_zhvi(csv: str = typer.Option(..., "--csv")):
         typer.echo(f"Upserted {n:,} home-value rows; skipped {result['skipped_blank_value']:,} blank-value rows")
     finally:
         conn.close()
+
+
+@app.command("compute-scores")
+def compute_scores(
+    school_year: str = typer.Option(None, "--school-year"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Compute and report without writing"),
+    verify: bool = typer.Option(
+        False, "--verify",
+        help="Diff against the scores already in the DB and report per-field mismatches",
+    ),
+):
+    """Compute per-school scores from the DATABASE (incidents + schools + enrollment).
+
+    Replaces the scoring half of `process-crdc`, which needed an 800MB CRDC
+    re-parse to change a formula. Run after `load-incidents`, before
+    `compute-rankings`. See pipeline/scoring.py.
+    """
+    year = school_year or settings.crdc_school_year
+    conn = get_conn()
+    try:
+        result = scoring.compute_and_store(conn, year, dry_run=dry_run, verify=verify)
+    finally:
+        conn.close()
+
+    if result["schools"] == 0:
+        typer.echo(f"No incidents found for {year} — nothing to score.")
+        raise typer.Exit(code=1)
+
+    pct = 100 * result["scoreable"] / result["schools"]
+    typer.echo(f"Scored {result['schools']:,} schools; {result['scoreable']:,} scoreable ({pct:.1f}%)")
+
+    v = result["verification"]
+    if v:
+        typer.echo(
+            f"\nVerification vs. stored scores "
+            f"({v['compared_rows']:,} common rows; "
+            f"{v['only_in_stored']:,} only stored, {v['only_in_fresh']:,} only fresh)"
+        )
+        for field, n in v["mismatches"].items():
+            mark = "OK  " if n == 0 else "DIFF"
+            typer.echo(f"  [{mark}] {field:<20} {n:,} mismatched")
+        d = v["safety_score_drift"]
+        typer.echo(
+            f"  [INFO] safety_score       {d['exact']:,}/{d['compared']:,} identical, "
+            f"max drift {d['max']:.1f}, mean {d['mean']:.3f}, p99 {d['p99']:.1f}"
+        )
+        typer.echo(
+            "  (safety_score is a percentile over the scored pool; it moves when "
+            "the pool size changes — see pipeline/scoring.py)"
+        )
+        if not v["exact_fields_match"]:
+            raise typer.Exit(code=1)
+
+    if dry_run:
+        typer.echo("\nDry run — nothing written.")
+    else:
+        typer.echo(f"Wrote {result['written']:,} score rows.")
 
 
 @app.command("compute-rankings")

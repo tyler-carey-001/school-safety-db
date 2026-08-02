@@ -337,18 +337,31 @@ def render_school_page(r: dict) -> str:
 """
 
 
-def generate_all_school_pages(conn, out_dir: str) -> dict:
+def generate_all_school_pages(conn, out_dir: str, progress_every: int = 10_000) -> dict:
+    """Render one static page per school.
+
+    Uses `queries.ReportCache` rather than calling `get_school_report` per
+    school: the per-school path costs 7 queries each (~714K total, including
+    204K full aggregate scans for district and state averages that have only
+    17,624 and 52 distinct values). The cache loads each table once and serves
+    identical reports from memory — see the ReportCache docstring, and
+    tests/unit/test_queries_cache.py for the equivalence check that makes the
+    substitution safe.
+    """
     os.makedirs(out_dir, exist_ok=True)
-    ids = [row[0] for row in conn.execute("SELECT nces_school_id FROM schools").fetchall()]
+
+    cache = queries.ReportCache(conn)
+    ids = cache.school_ids()
 
     written = 0
-    for nces_id in ids:
-        report = queries.get_school_report(conn, nces_id)
+    for i, nces_id in enumerate(ids, 1):
+        report = cache.report(nces_id)
         if report is None:
             continue
-        html_doc = render_school_page(report)
         with open(os.path.join(out_dir, f"{nces_id}.html"), "w", encoding="utf-8") as f:
-            f.write(html_doc)
+            f.write(render_school_page(report))
         written += 1
+        if progress_every and i % progress_every == 0:
+            print(f"  {i:,}/{len(ids):,} pages…")
 
     return {"total_schools": len(ids), "pages_written": written}

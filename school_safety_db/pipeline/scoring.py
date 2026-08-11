@@ -15,33 +15,43 @@ frame straight from the parser. That coupling has two costs:
 So scoring now reads `incidents ⋈ schools ⋈ school_years` and writes `scores`.
 `process-crdc` goes back to being a pure parser.
 
-This module is a **verbatim behavioral port of METHOD_VERSION 0.2.0**. Nothing
-about the method changes here — that is deliberate, so the refactor can be
-verified against the existing `scores` table before v2 touches the formulas.
-See `verify_against_stored()`.
+METHOD_VERSION 1.0.0 — what changed from 0.2.0
+-----------------------------------------------
+0.2.0 was ported here verbatim from `crdc_process.compute_scores` so the move
+could be verified before the formulas changed. That verification passed, and
+1.0.0 then replaced the method. The legacy scorer was **deleted** rather than
+kept in step: the new method reads `schools.grade_high`, `schools.name` and
+`incident_categories.severity_tier` to build a school's peer cohort, none of
+which exist in the CRDC frame, so there is nothing left to be at parity with.
 
-The one unavoidable difference from the CSV path: the pool
-----------------------------------------------------------
+Three changes, all driven by the same defect — 0.2.0's transparency grade
+measured "did CRDC ship three modules", which was true for 94.4% of the
+database, and its one demotion path compared a school to *its own district's
+mean*:
+
+1. **The grade is peer-relative** (see pipeline/peers.py). A school is compared
+   to the ~1,500 schools nearest it in enrollment that teach the same grades,
+   nationally. D and E become reachable; they previously came from no code path
+   at all.
+2. **Shrinkage targets the peer cohort, not the district.** The district target
+   was a no-op for the 6,540 LEAs containing exactly one school — every charter
+   shrank toward its own rate.
+3. **`safety_score` is ranked within the scoreable pool only.** 0.2.0 ranked
+   over all 95,254 schools and then NULLed the unscoreable ones, which left
+   ~17% tied at w=0 and capped the observed maximum at 91.4 instead of 100.
+
+`scoreable` now requires grade A or B. A silent record has w≈0 and would
+otherwise rank as one of the safest schools in the country, which is the exact
+failure this project exists to prevent.
+
+The pool
+--------
 `loader.load_incidents` drops schools CRDC reports on that aren't in our CCD
-directory load — 2,756 of them, so this path scores 95,254 schools where the
-CSV path scored 98,011. Two consequences, both pool artifacts rather than
-method changes, and both measured rather than assumed:
-
-1. `safety_score` is a **percentile rank over whatever pool is scored at
-   once**, so a smaller pool moves every percentile slightly (measured against
-   the live DB: mean drift 0.18, p99 0.5).
-2. Anything computed as a **district aggregate** — the shrinkage target
-   `d_rate`, and `exp_all` behind the zero-outlier check — changes for the 619
-   districts that lost a member to that filter. Measured: 6,507 schools differ
-   on `serious_per_1k` and 27 on `transparency_grade`/`scoreable`, and
-   **restricting the comparison to the 86,484 schools in unaffected districts
-   gives exactly zero mismatches on all three**. That is the evidence the port
-   is verbatim; see `tests/unit/test_scoring.py::
-   test_db_scorer_matches_legacy_scorer_field_for_field` for the invariant
-   stated without depending on data files.
-
-`verify_against_stored()` reports the exact fields and the percentile drift
-separately rather than pretending either is zero.
+directory load — 2,756 of them — so this path scores 95,254 schools where the
+CSV path scored 98,011. `safety_score` is a percentile over whatever pool is
+scored at once, so pool size moves every percentile slightly.
+`verify_against_stored()` reports exact fields and percentile drift separately
+rather than pretending either is zero.
 
 Enrollment dependency
 ---------------------
@@ -58,13 +68,17 @@ import sqlite3
 import numpy as np
 import pandas as pd
 
+from school_safety_db.pipeline import peers
 from school_safety_db.pipeline.crdc_process import (
-    METHOD_VERSION,
     MIN_ENROLLMENT,
     SEVERITY,
     SEVERITY_WEIGHT,
     SHRINKAGE_K,
 )
+
+# Owned here, not in crdc_process: the method now lives in this module plus
+# peers.py, and the CSV parser has no say in it.
+METHOD_VERSION = "1.0.0"
 
 # Fields that are pure per-school arithmetic and must reproduce exactly.
 # safety_score is excluded on purpose — see the module docstring.
@@ -124,28 +138,50 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
         params=(school_year,),
     ).set_index("nces_school_id")["enrollment"]
 
-    wide = wide.join(enrollment)
+    # grade_high and name feed the peer cohort (level) and the virtual-school
+    # baseline exclusion. Method 1.0.0 cannot be computed without them, which
+    # is also why the legacy CRDC-frame scorer could not be kept in step — the
+    # CRDC offense files contain neither.
+    directory = pd.read_sql_query(
+        "SELECT nces_school_id, name, grade_high FROM schools", conn
+    ).set_index("nces_school_id")
+
+    wide = wide.join(enrollment).join(directory)
     wide = wide.reset_index().rename(columns={"nces_school_id": "COMBOKEY"})
     return wide
 
 
 # ----------------------------------------------------------------------
-# Scoring — verbatim port of crdc_process.compute_scores (v0.2.0)
+# Scoring — METHOD_VERSION 1.0.0 (peer-relative; see pipeline/peers.py)
 # ----------------------------------------------------------------------
 
-def compute_scores(wide: pd.DataFrame, school_year: str) -> pd.DataFrame:
-    """Per-school scores from the wide category frame.
+def compute_scores(
+    wide: pd.DataFrame,
+    school_year: str,
+    peer_rates: pd.Series | None = None,
+) -> pd.DataFrame:
+    """Per-school scores from the wide category frame (METHOD_VERSION 1.0.0).
 
-    Behaviorally identical to `crdc_process.compute_scores`; the only
-    signature change is that `enrollment` arrives as a column on `wide`
-    (from `school_years`) instead of being summed out of CRDC's TOT_ENR_*
-    columns by the caller. Comments below are preserved from the original
-    because they record why each step is shaped the way it is.
+    `wide` needs the category columns plus `COMBOKEY`, `enrollment`,
+    `grade_high` and `name` — the last two come from `schools` and are what the
+    peer cohort is built from.
+
+    `peer_rates` overrides the computed reference rate, keyed by COMBOKEY. Only
+    for tests: a fixture of three schools cannot fill a 1,500-school rolling
+    window, so the cohort has to be injectable to test the grade logic in
+    isolation. Production always passes None.
     """
     s = wide.copy()
     s["LEAID"] = s["COMBOKEY"].str[:7]
 
     tiers = {t: [c for c, tv in SEVERITY.items() if tv == t and c in s] for t in (1, 2, 3)}
+    category_cols = [c for tier_cols in tiers.values() for c in tier_cols]
+    # The practical maximum, derived rather than hardcoded: three scored
+    # categories (DISRUPTION, DRUGS_ALCOHOL, THEFT_MINOR) are never present in
+    # the CRDC load, so demanding all 17 would cap every school in the country
+    # at B. A future collection that adds them raises this automatically.
+    full_completeness = int(s[category_cols].notna().any().sum()) if category_cols else 0
+
     s["n_serious"] = s[tiers[3]].sum(axis=1, min_count=1)
     s["n_moderate"] = s[tiers[2]].sum(axis=1, min_count=1)
     s["n_minor"] = s[tiers[1]].sum(axis=1, min_count=1)
@@ -154,63 +190,86 @@ def compute_scores(wide: pd.DataFrame, school_year: str) -> pd.DataFrame:
     # severity mix: share of reported incidents that are serious
     s["serious_share"] = np.where(s["n_all"] > 0, s["n_serious"] / s["n_all"], np.nan)
 
-    # ---- Bayesian shrinkage of serious rate toward district rate ----
-    # NOTE (v2): this is the step that is structurally blind to charters —
-    # 6,540 LEAs contain exactly one school, so d_rate is that school's own
-    # rate and the shrinkage is a no-op. Preserved verbatim here; replaced in
-    # METHOD_VERSION 1.0.0 by a peer model that never references the district.
-    dist = s.groupby("LEAID").agg(d_serious=("n_serious", "sum"),
-                                  d_enr=("enrollment", "sum"))
-    s = s.merge(dist, on="LEAID", how="left")
-    d_rate = (s["d_serious"] / s["d_enr"]).fillna(0)
+    s["rate"] = 1000 * s["n_all"] / s["enrollment"]
+    s["level"] = peers.school_level(s["grade_high"])
+    s["is_virtual"] = peers.is_virtual_name(s["name"])
+    s["reported"] = s["n_all"]
+
+    if peer_rates is not None:
+        s["peer_reference_rate"] = s["COMBOKEY"].map(peer_rates).astype(float)
+    else:
+        s["peer_reference_rate"] = peers.peer_reference_rates(
+            s.set_index("COMBOKEY")[["level", "enrollment", "rate", "reported", "is_virtual"]]
+        ).to_numpy()
+
+    # ---- Bayesian shrinkage of the serious rate toward the PEER rate ----
+    # 0.2.0 shrank toward the school's own district, which is a no-op for the
+    # 6,540 LEAs containing exactly one school (every charter) and pure
+    # self-reference everywhere else. The peer cohort has neither problem.
+    # Serious-only share of the reference rate, computed over believed records
+    # so the baseline isn't dragged down by non-reporters.
+    believed = s["n_all"].notna() & (s["rate"] > peers.SILENT_RATE)
+    serious_share_of_all = (
+        s.loc[believed, "n_serious"].sum() / s.loc[believed, "n_all"].sum()
+        if believed.any() and s.loc[believed, "n_all"].sum() > 0
+        else 0.0
+    )
+    p_rate = (s["peer_reference_rate"] * serious_share_of_all / 1000.0).fillna(0)
     s["serious_per_1k"] = 1000 * (
-        (s["n_serious"].fillna(0) + SHRINKAGE_K * d_rate)
+        (s["n_serious"].fillna(0) + SHRINKAGE_K * p_rate)
         / (s["enrollment"] + SHRINKAGE_K)
     )
     s["moderate_per_1k"] = 1000 * s["n_moderate"].fillna(0) / s["enrollment"]
 
-    # ---- Transparency: zero-outlier detection ----
-    # A school reporting zero across the board while district peers of its
-    # size report plenty is a suspected non-reporter, not a safe school.
-    modules = ["n_serious", "n_moderate", "n_minor"]
-    s["modules_reported"] = s[modules].notna().sum(axis=1)
-    s["reported_anything"] = s["n_all"].fillna(0) > 0
-    exp_all = s.groupby("LEAID")["n_all"].transform(
-        lambda x: x.sum() / max(x.notna().sum(), 1))
-    big_and_silent = (s["enrollment"] > 500) & (~s["reported_anything"]) & (exp_all > 5)
+    # ---- Transparency: peer-relative plausibility (v1.0.0) ----
+    # Replaces the 0.2.0 check, which compared a school to its OWN district's
+    # mean and so could never flag a district (or a whole territory) that was
+    # silent as a whole. See pipeline/peers.py for the full rationale.
+    s["categories_reported"] = s[category_cols].notna().sum(axis=1) if category_cols else 0
 
-    grade = np.select(
-        [
-            (s["modules_reported"] == 3) & ~big_and_silent,
-            (s["modules_reported"] == 2) & ~big_and_silent,
-            (s["modules_reported"] >= 1) & ~big_and_silent,
-            big_and_silent,
-        ],
-        ["A", "B", "C", "F"],
-        default="F",
+    graded = peers.transparency_grade(
+        s.assign(total_incidents=s["n_all"]),
+        full_completeness=full_completeness,
     )
-    s["transparency_grade"] = grade
+    s["transparency_grade"] = graded["transparency_grade"].to_numpy()
+    s["expected_incidents"] = graded["expected_incidents"].to_numpy()
+    s["reported_ratio"] = graded["reported_ratio"].to_numpy()
+    s["silent_record"] = graded["silent_record"].to_numpy()
+    s["peer_cohort"] = peers.peer_cohort_label(s["level"], s["enrollment"]).to_numpy()
+
+    # A school we don't believe doesn't get a number. `w` is ~0 for a silent
+    # record, so leaving these in the pool ranks them as the SAFEST schools in
+    # the country — the precise failure this project exists to prevent, and a
+    # C in the corner of the page does not undo a "97/100".
+    s["scoreable"] = (
+        (s["enrollment"] >= MIN_ENROLLMENT)
+        & s["transparency_grade"].isin(["A", "B"])
+    )
 
     # ---- Safety score 0-100 ----
     w = (SEVERITY_WEIGHT[3] * s["serious_per_1k"].fillna(0)
          + SEVERITY_WEIGHT[2] * s["moderate_per_1k"].fillna(0).clip(upper=200)
          + SEVERITY_WEIGHT[1] * (1000 * s["n_minor"].fillna(0)
                                  / s["enrollment"]).clip(upper=200))
-    # percentile within state-free national pool -> 0..100 (higher = safer)
-    s["safety_score"] = (100 * (1 - w.rank(pct=True))).round(1)
-
-    s["scoreable"] = (
-        (s["enrollment"] >= MIN_ENROLLMENT)
-        & (s["transparency_grade"] != "F")
-        & (s["modules_reported"] >= 2)
-    )
-    s.loc[~s["scoreable"], "safety_score"] = np.nan
+    # Ranked within the SCOREABLE pool only. 0.2.0 ranked over all 95,254 and
+    # then NULLed the unscoreable ones, which left ~17% of the pool tied at
+    # w=0 and capped the observed maximum at 91.4 instead of 100.
+    s["safety_score"] = np.nan
+    pool = s["scoreable"]
+    if pool.any():
+        s.loc[pool, "safety_score"] = (100 * (1 - w[pool].rank(pct=True))).round(1)
 
     flags = []
     for _, r in s.iterrows():
         f = []
         if r.get("enrollment", 0) and r["enrollment"] < 300:
             f.append("low_enrollment_shrunk")
+        if r["silent_record"]:
+            f.append("silent_record")
+        if r["categories_reported"] < full_completeness:
+            f.append("incomplete_categories")
+        if r["is_virtual"]:
+            f.append("virtual_school")
         if not r["scoreable"]:
             f.append("insufficient_data")
         flags.append(",".join(f))
@@ -225,7 +284,9 @@ def compute_scores(wide: pd.DataFrame, school_year: str) -> pd.DataFrame:
     out_cols = ["COMBOKEY", "school_year", "enrollment", "n_serious", "n_moderate",
                 "n_minor", "total_incidents", "serious_share", "serious_per_1k",
                 "moderate_per_1k", "safety_score", "transparency_grade", "scoreable",
-                "flags", "method_version"]
+                "flags", "method_version",
+                "peer_reference_rate", "expected_incidents", "reported_ratio",
+                "categories_reported", "peer_cohort"]
     return s[out_cols].rename(columns={"COMBOKEY": "nces_school_id"})
 
 
@@ -246,11 +307,15 @@ def upsert_scores(conn: sqlite3.Connection, scores: pd.DataFrame) -> int:
         INSERT INTO scores (
             nces_school_id, school_year, serious_per_1k, moderate_per_1k,
             total_incidents, serious_share, safety_score, transparency_grade,
-            scoreable, flags, method_version
+            scoreable, flags, method_version,
+            peer_reference_rate, expected_incidents, reported_ratio,
+            categories_reported, peer_cohort
         ) VALUES (
             :nces_school_id, :school_year, :serious_per_1k, :moderate_per_1k,
             :total_incidents, :serious_share, :safety_score, :transparency_grade,
-            :scoreable, :flags, :method_version
+            :scoreable, :flags, :method_version,
+            :peer_reference_rate, :expected_incidents, :reported_ratio,
+            :categories_reported, :peer_cohort
         )
         ON CONFLICT(nces_school_id, school_year) DO UPDATE SET
             serious_per_1k=excluded.serious_per_1k,
@@ -262,6 +327,11 @@ def upsert_scores(conn: sqlite3.Connection, scores: pd.DataFrame) -> int:
             scoreable=excluded.scoreable,
             flags=excluded.flags,
             method_version=excluded.method_version,
+            peer_reference_rate=excluded.peer_reference_rate,
+            expected_incidents=excluded.expected_incidents,
+            reported_ratio=excluded.reported_ratio,
+            categories_reported=excluded.categories_reported,
+            peer_cohort=excluded.peer_cohort,
             computed_at=CURRENT_TIMESTAMP
         """,
         rows,

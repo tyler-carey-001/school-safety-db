@@ -246,98 +246,38 @@ def normalize(df: pd.DataFrame, school_year: str):
 # Scoring
 # ----------------------------------------------------------------------
 
-def compute_scores(wide: pd.DataFrame, df: pd.DataFrame, school_year: str) -> pd.DataFrame:
-    s = wide.copy()
-    s["LEAID"] = s["COMBOKEY"].str[:7]
+def extract_enrollment(df: pd.DataFrame, wide: pd.DataFrame, school_year: str) -> pd.DataFrame:
+    """Enrollment per school, the one thing this CSV path still contributes.
 
-    # enrollment — real 2021-22 data reports this split by sex (TOT_ENR_M,
-    # TOT_ENR_F, TOT_ENR_X), never as one column. Summing all matched
-    # columns is required here, not just the first one (an earlier version
-    # of this code took enr_cols[0] alone, which silently undercounted every
-    # school to its female-only enrollment — caught by testing against the
-    # real file, not by inspection).
+    `compute_scores` used to live here and was deleted at METHOD_VERSION 1.0.0.
+    It was NOT refactored into something shared: the 1.0.0 method reads
+    `schools.grade_high`, `schools.name` and `incident_categories.severity_tier`
+    to build a school's peer cohort, and the CRDC offense files contain none of
+    them. A shared function would have had to be parameterized on data this
+    caller cannot supply, so the legacy branch would either raise or quietly
+    compute a different method behind a shared-looking name — the exact
+    divergence the deletion prevents. Scoring now happens only in
+    pipeline/scoring.py, against the database. See `compute-scores`.
+
+    Enrollment stays here because `loader.load_scores` is still the only loader
+    for `school_years.enrollment`, and scoring has nothing to divide by without
+    it. Real 2021-22 data splits it across TOT_ENR_M/F/X and never ships one
+    column, so every matched column must be summed — an earlier version took
+    enr_cols[0] alone and silently undercounted every school to its female-only
+    enrollment, caught by testing against the real file rather than by
+    inspection.
+    """
+    out = pd.DataFrame({"nces_school_id": wide["COMBOKEY"]})
+    out["school_year"] = school_year
+
     enr_cols = find_columns(df, [r"^TOT_ENR", r"^SCH_ENR", r"TOTAL.*ENROLL"])
     if enr_cols:
         enr_vals = pd.DataFrame({c: clean_count(df[c])[0] for c in enr_cols})
-        s["enrollment"] = enr_vals.sum(axis=1, min_count=1).values
+        out["enrollment"] = enr_vals.sum(axis=1, min_count=1).values
     else:
         print("  ! no enrollment column found — join CCD enrollment instead")
-        s["enrollment"] = np.nan
-
-    tiers = {t: [c for c, tv in SEVERITY.items() if tv == t and c in s] for t in (1, 2, 3)}
-    s["n_serious"] = s[tiers[3]].sum(axis=1, min_count=1)
-    s["n_moderate"] = s[tiers[2]].sum(axis=1, min_count=1)
-    s["n_minor"] = s[tiers[1]].sum(axis=1, min_count=1)
-    s["n_all"] = s[["n_serious", "n_moderate", "n_minor"]].sum(axis=1, min_count=1)
-
-    # severity mix: share of reported incidents that are serious
-    s["serious_share"] = np.where(s["n_all"] > 0, s["n_serious"] / s["n_all"], np.nan)
-
-    # ---- Bayesian shrinkage of serious rate toward district rate ----
-    dist = s.groupby("LEAID").agg(d_serious=("n_serious", "sum"),
-                                  d_enr=("enrollment", "sum"))
-    s = s.merge(dist, on="LEAID", how="left")
-    d_rate = (s["d_serious"] / s["d_enr"]).fillna(0)
-    s["serious_per_1k"] = 1000 * (
-        (s["n_serious"].fillna(0) + SHRINKAGE_K * d_rate)
-        / (s["enrollment"] + SHRINKAGE_K)
-    )
-    s["moderate_per_1k"] = 1000 * s["n_moderate"].fillna(0) / s["enrollment"]
-
-    # ---- Transparency: zero-outlier detection ----
-    # A school reporting zero across the board while district peers of its
-    # size report plenty is a suspected non-reporter, not a safe school.
-    modules = ["n_serious", "n_moderate", "n_minor"]
-    s["modules_reported"] = s[modules].notna().sum(axis=1)
-    s["reported_anything"] = s["n_all"].fillna(0) > 0
-    exp_all = s.groupby("LEAID")["n_all"].transform(
-        lambda x: x.sum() / max(x.notna().sum(), 1))
-    big_and_silent = (s["enrollment"] > 500) & (~s["reported_anything"]) & (exp_all > 5)
-
-    grade = np.select(
-        [
-            (s["modules_reported"] == 3) & ~big_and_silent,
-            (s["modules_reported"] == 2) & ~big_and_silent,
-            (s["modules_reported"] >= 1) & ~big_and_silent,
-            big_and_silent,
-        ],
-        ["A", "B", "C", "F"],
-        default="F",
-    )
-    s["transparency_grade"] = grade
-
-    # ---- Safety score 0-100 ----
-    w = (SEVERITY_WEIGHT[3] * s["serious_per_1k"].fillna(0)
-         + SEVERITY_WEIGHT[2] * s["moderate_per_1k"].fillna(0).clip(upper=200)
-         + SEVERITY_WEIGHT[1] * (1000 * s["n_minor"].fillna(0)
-                                 / s["enrollment"]).clip(upper=200))
-    # percentile within state-free national pool -> 0..100 (higher = safer)
-    s["safety_score"] = (100 * (1 - w.rank(pct=True))).round(1)
-
-    s["scoreable"] = (
-        (s["enrollment"] >= MIN_ENROLLMENT)
-        & (s["transparency_grade"] != "F")
-        & (s["modules_reported"] >= 2)
-    )
-    s.loc[~s["scoreable"], "safety_score"] = np.nan
-
-    flags = []
-    for _, r in s.iterrows():
-        f = []
-        if r.get("enrollment", 0) and r["enrollment"] < 300:
-            f.append("low_enrollment_shrunk")
-        if not r["scoreable"]:
-            f.append("insufficient_data")
-        flags.append(",".join(f))
-    s["flags"] = flags
-    s["method_version"] = METHOD_VERSION
-    s["school_year"] = school_year
-
-    out_cols = ["COMBOKEY", "school_year", "enrollment", "n_serious", "n_moderate",
-                "n_minor", "serious_share", "serious_per_1k", "moderate_per_1k",
-                "safety_score", "transparency_grade", "scoreable", "flags",
-                "method_version"]
-    return s[out_cols].rename(columns={"COMBOKEY": "nces_school_id"})
+        out["enrollment"] = np.nan
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -359,8 +299,13 @@ def process(data_dir: str, out_dir: str, school_year: str):
     print("Normalizing…")
     incidents, wide = normalize(df, school_year)
 
-    print("\nScoring…")
-    scores = compute_scores(wide, df, school_year)
+    # No scoring here any more — this is a pure parser as of METHOD_VERSION
+    # 1.0.0. The output file keeps the name scores.csv because
+    # `load-incidents --scores-csv` and `loader.load_scores` read it for
+    # `school_years.enrollment`; it now carries only that. Safety scores come
+    # from `compute-scores`, against the database.
+    print("\nExtracting enrollment…")
+    scores = extract_enrollment(df, wide, school_year)
 
     os.makedirs(out_dir, exist_ok=True)
     incidents_path = os.path.join(out_dir, "incidents_normalized.csv")
@@ -368,8 +313,9 @@ def process(data_dir: str, out_dir: str, school_year: str):
     incidents.to_csv(incidents_path, index=False)
     scores.to_csv(scores_path, index=False)
 
-    ok = scores["scoreable"].sum()
-    print(f"\nDone. {len(scores):,} schools; {ok:,} scoreable "
-          f"({100 * ok / max(len(scores), 1):.1f}%).")
+    have = int(scores["enrollment"].notna().sum())
+    print(f"\nDone. {len(scores):,} schools; {have:,} with enrollment "
+          f"({100 * have / max(len(scores), 1):.1f}%).")
     print(f"Wrote {incidents_path} and {scores_path}")
+    print("Next: `load-incidents`, then `compute-scores` for safety scores.")
     return incidents_path, scores_path

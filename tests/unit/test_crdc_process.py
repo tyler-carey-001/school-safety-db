@@ -2,7 +2,7 @@ import pandas as pd
 
 from school_safety_db.pipeline.crdc_process import (
     clean_count,
-    compute_scores,
+    extract_enrollment,
     find_columns,
     normalize,
 )
@@ -95,33 +95,21 @@ def test_enrollment_sums_all_sex_columns_not_just_first():
     """
     df = _df()
     incidents, wide = normalize(df, "2021-22")
-    scores = compute_scores(wide, df, "2021-22")
-    enrollment = scores[scores["nces_school_id"] == "010000100001"]["enrollment"].iloc[0]
+    enrollment_df = extract_enrollment(df, wide, "2021-22")
+    enrollment = enrollment_df[
+        enrollment_df["nces_school_id"] == "010000100001"
+    ]["enrollment"].iloc[0]
     assert enrollment == 1000  # 500 (M) + 500 (F), not just 500
 
 
-def test_non_reporter_flagged_as_insufficient_when_peer_reports():
-    """The core trust feature: a school reporting zero everything, next to a
-    peer in the same district that reports plenty, must NOT get a safety
-    score — it should be flagged as a suspected non-reporter instead.
-    """
-    df = _df()
-    incidents, wide = normalize(df, "2021-22")
-    scores = compute_scores(wide, df, "2021-22")
-
-    silent = scores[scores["nces_school_id"] == "010000100002"].iloc[0]
-    reporter = scores[scores["nces_school_id"] == "010000100001"].iloc[0]
-
-    assert reporter["scoreable"]
-    assert pd.notna(reporter["safety_score"])
-
-    # Silent school's district has only one peer (the reporter), so the
-    # zero-outlier check needs enrollment > 500 and district avg > 5 —
-    # this fixture's silent school is exactly the "big and silent" case.
-    assert not silent["scoreable"]
-    assert pd.isna(silent["safety_score"])
-    assert silent["transparency_grade"] == "F"
-    assert "insufficient_data" in silent["flags"]
+# test_non_reporter_flagged_as_insufficient_when_peer_reports lived here. It
+# asserted the v0.2.0 "big and silent" path (enrollment > 500 AND the school's
+# own district averaging > 5 incidents), which METHOD_VERSION 1.0.0 deleted —
+# that check compared a school to its own district and so could never flag a
+# district or territory that was silent as a whole. The trust feature it
+# guarded now lives in tests/unit/test_scoring.py
+# (test_v1_0_0_flags_a_silent_single_school_district) and
+# tests/unit/test_peers.py, against the national peer cohort that replaced it.
 
 
 def test_incidents_normalized_long_format_has_expected_categories():

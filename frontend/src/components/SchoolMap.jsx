@@ -40,7 +40,11 @@ export default function SchoolMap({ schools, height = 380 }) {
 
   return (
     <div style={{ height, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.line}` }}>
-      <MapContainer center={[points[0].latitude, points[0].longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
+      {/* preferCanvas: the search map now plots every match (up to 1,000) rather
+          than one page of 50. Leaflet's default SVG renderer makes a DOM node per
+          marker, which gets visibly slow to pan/zoom at that count; the canvas
+          renderer draws them all into one element and still supports popups. */}
+      <MapContainer preferCanvas center={[points[0].latitude, points[0].longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
         <TileLayer url={TILE_URL} attribution={ATTRIBUTION} />
         <FitToMarkers points={points} />
         {points.map((s) => {

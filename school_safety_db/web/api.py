@@ -30,12 +30,19 @@ def stats():
 
 
 @app.get("/api/schools/search")
-def search(q: str = "", state: str | None = None, limit: int = 25, offset: int = 0):
+def search(
+    q: str = "",
+    state: str | None = None,
+    limit: int = 25,
+    offset: int = 0,
+    level: str | None = None,
+    sort: str = "relevance",
+):
     conn = get_conn()
     try:
         capped = min(max(limit, 1), 100)
         offset = max(offset, 0)
-        found = queries.search_schools(conn, q, state, capped, offset)
+        found = queries.search_schools(conn, q, state, capped, offset, level, sort)
         results, total = found["results"], found["total"]
         return {
             "results": results,
@@ -46,6 +53,20 @@ def search(q: str = "", state: str | None = None, limit: int = 25, offset: int =
             # truncated list as if it were the complete set of matches.
             "has_more": offset + len(results) < total,
         }
+    finally:
+        conn.close()
+
+
+@app.get("/api/schools/search/map")
+def search_map(q: str = "", state: str | None = None, level: str | None = None):
+    """All matching schools for the map, not just the current list page.
+
+    Declared before /api/schools/{nces_school_id} only for readability — the
+    extra path segment means it could not be shadowed by it anyway.
+    """
+    conn = get_conn()
+    try:
+        return queries.search_schools_map(conn, q, state, level)
     finally:
         conn.close()
 

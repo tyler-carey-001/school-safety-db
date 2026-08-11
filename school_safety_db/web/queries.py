@@ -11,6 +11,61 @@ from school_safety_db.web.narrative import build_verdict
 
 _TOKEN_SPLIT = re.compile(r"[\s,]+")
 
+# Map a CCD grade code to an ordinal. PK/N (prekindergarten/nursery) sit below
+# KG; '01'..'13' are their own numbers. AE (adult ed), UG (ungraded) and M
+# deliberately fall through to NULL — ~1,950 schools have no meaningful grade
+# span, and a level filter should exclude them rather than guess.
+_GRADE_ORD = (
+    "CASE WHEN {c} IN ('PK','N') THEN -1 WHEN {c}='KG' THEN 0 "
+    "WHEN {c} GLOB '[0-9][0-9]' THEN CAST({c} AS INTEGER) END"
+)
+_LO = _GRADE_ORD.format(c="s.grade_low")
+_HI = _GRADE_ORD.format(c="s.grade_high")
+
+# "Serves this level", not "is classified as this level" — a K-12 school shows
+# up under all three, which is what a parent filtering for "elementary" wants.
+# Bucketing each school into exactly one level would hide K-8s from both the
+# elementary and middle filters.
+SCHOOL_LEVELS = {
+    "elementary": f"({_LO}) <= 5 AND ({_HI}) >= -1",
+    "middle": f"({_LO}) <= 8 AND ({_HI}) >= 6",
+    "high": f"({_HI}) >= 9 AND ({_LO}) <= 12",
+}
+
+# Non-scoreable and unscored schools sort last in BOTH directions — "least
+# safe first" must not open with a wall of schools that have no score at all.
+_UNSCORED_LAST = "CASE WHEN sc.scoreable = 1 AND sc.safety_score IS NOT NULL THEN 0 ELSE 1 END"
+SORT_ORDERS = {
+    "relevance": "relevance, s.name, s.nces_school_id",
+    "safest": f"{_UNSCORED_LAST}, sc.safety_score DESC, s.name, s.nces_school_id",
+    "least_safe": f"{_UNSCORED_LAST}, sc.safety_score ASC, s.name, s.nces_school_id",
+    "name": "s.name, s.nces_school_id",
+}
+
+
+def _search_where(q: str, state: str | None, level: str | None) -> tuple[str, list]:
+    """Build the shared WHERE for the list, count and map queries.
+
+    One builder for all three so a filter can never apply to the list but not
+    the map (or the count), which would put the three views out of agreement.
+    """
+    parts: list[str] = []
+    params: list = []
+    for text, code in _search_terms(q):
+        like = f"%{text}%"
+        conds = ["s.name LIKE ?", "s.district_name LIKE ?", "s.city LIKE ?"]
+        params += [like, like, like]
+        if code:
+            conds.append("s.state = ?")
+            params.append(code)
+        parts.append("(" + " OR ".join(conds) + ")")
+    if state:
+        parts.append("s.state = ?")
+        params.append(state.upper())
+    if level in SCHOOL_LEVELS:
+        parts.append(f"({SCHOOL_LEVELS[level]})")
+    return (" AND ".join(parts) if parts else ""), params
+
 
 def _search_terms(q: str) -> list[tuple[str, str | None]]:
     """Split a query into (text, state_code) terms.
@@ -43,6 +98,8 @@ def search_schools(
     state: str | None,
     limit: int,
     offset: int = 0,
+    level: str | None = None,
+    sort: str = "relevance",
 ) -> dict:
     """Search schools by name / district / city / state.
 
@@ -53,29 +110,19 @@ def search_schools(
     name pushed the school you actually wanted past the cap and the UI showed
     a truncated list as if it were complete.
 
+    `level` is one of SCHOOL_LEVELS ("serves this level" — a K-12 matches all
+    three); `sort` is one of SORT_ORDERS. Unknown values of either fall back to
+    no filter / relevance rather than erroring, so a stale bookmarked URL
+    degrades to a plain search instead of a 422.
+
     Returns {"results": [...], "total": N} — the total is the full match count
     ignoring limit/offset, so callers can say "showing 25 of 119" rather than
     silently dropping the rest.
     """
     terms = _search_terms(q)
-
-    where_parts: list[str] = []
-    where_params: list = []
-    for text, code in terms:
-        like = f"%{text}%"
-        conds = ["s.name LIKE ?", "s.district_name LIKE ?", "s.city LIKE ?"]
-        where_params += [like, like, like]
-        if code:
-            conds.append("s.state = ?")
-            where_params.append(code)
-        where_parts.append("(" + " OR ".join(conds) + ")")
-    if state:
-        where_parts.append("s.state = ?")
-        where_params.append(state.upper())
-
-    if not where_parts:
+    where, where_params = _search_where(q, state, level)
+    if not where:
         return {"results": [], "total": 0}
-    where = " AND ".join(where_parts)
 
     # Relevance tiers: exact name, name prefix, name substring, all terms
     # somewhere in the name, then district/city-only matches.
@@ -116,7 +163,7 @@ def search_schools(
                 SELECT MAX(school_year) FROM scores WHERE nces_school_id = s.nces_school_id
             )
         WHERE {where}
-        ORDER BY relevance, s.name, s.nces_school_id
+        ORDER BY {SORT_ORDERS.get(sort, SORT_ORDERS["relevance"])}
         LIMIT ? OFFSET ?
         """,
         rank_params + where_params + [limit, offset],
@@ -128,6 +175,63 @@ def search_schools(
         d.pop("relevance", None)
         results.append(d)
     return {"results": results, "total": total}
+
+
+# Enough to cover the largest single district (853 schools) and largest city
+# (798) in full, so every realistic text search maps completely. Only a bare
+# state browse exceeds it — CA alone is 10,432 schools / ~1.2 MB, which is a
+# payload and a marker count nobody needs to see at once.
+MAP_MARKER_CAP = 1000
+
+
+def search_schools_map(
+    conn: sqlite3.Connection,
+    q: str,
+    state: str | None,
+    level: str | None = None,
+    cap: int = MAP_MARKER_CAP,
+) -> dict:
+    """Every matching school with coordinates, for the map view.
+
+    Separate from `search_schools` because the map needs *all* matches (not
+    one page) but only five fields per school — sending the full list payload
+    for 853 schools would be ~249 KB where this is ~102 KB.
+
+    `total` counts all matches; `plotted` counts those with coordinates
+    (~98.2% of schools are geocoded). Both are reported so the UI can say what
+    it is not showing instead of quietly dropping schools off the map.
+    """
+    where, params = _search_where(q, state, level)
+    if not where:
+        return {"markers": [], "total": 0, "plotted": 0, "truncated": False}
+
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM schools s WHERE {where}", params
+    ).fetchone()[0]
+
+    rows = conn.execute(
+        f"""
+        SELECT s.nces_school_id, s.name, s.latitude, s.longitude,
+               sc.safety_score, sc.scoreable
+        FROM schools s
+        LEFT JOIN scores sc ON sc.nces_school_id = s.nces_school_id
+            AND sc.school_year = (
+                SELECT MAX(school_year) FROM scores WHERE nces_school_id = s.nces_school_id
+            )
+        WHERE {where} AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL
+        ORDER BY s.name, s.nces_school_id
+        LIMIT ?
+        """,
+        params + [cap + 1],
+    ).fetchall()
+
+    truncated = len(rows) > cap
+    return {
+        "markers": [dict(r) for r in rows[:cap]],
+        "total": total,
+        "plotted": min(len(rows), cap),
+        "truncated": truncated,
+    }
 
 
 def get_school(conn: sqlite3.Connection, nces_school_id: str) -> dict | None:

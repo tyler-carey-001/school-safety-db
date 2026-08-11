@@ -134,6 +134,133 @@ def test_search_state_filter_still_applies(api_client):
     assert body["total"] == 0
 
 
+def _seed_levels_and_scores(get_conn):
+    """Four schools in one district spanning grade levels, with scores, so
+    level filtering and safety sorting can be asserted independently.
+    """
+    conn = get_conn()
+    spec = [
+        # (id, name, grade_low, grade_high, score, scoreable, lat, lng)
+        ("320048000001", "ALPHA ELEM", "PK", "05", 20.0, 1, 39.5, -119.8),
+        ("320048000002", "BRAVO MIDDLE", "06", "08", 80.0, 1, 39.6, -119.9),
+        ("320048000003", "CHARLIE HIGH", "09", "12", 50.0, 1, None, None),
+        ("320048000004", "DELTA K12", "KG", "12", None, 0, 39.7, -119.7),
+        ("320048000005", "ECHO UNGRADED", "UG", "UG", 90.0, 1, 39.8, -119.6),
+    ]
+    ccd.upsert_schools(conn, [{
+        "nces_school_id": i, "nces_lea_id": "3200480", "name": n,
+        "district_name": "TESTVILLE DISTRICT", "state": "NV", "city": "TESTVILLE",
+        "address": None, "zip": None, "latitude": lat, "longitude": lng,
+        "grade_low": lo, "grade_high": hi, "school_type": "Regular",
+        "is_charter": False, "is_magnet": False,
+    } for i, n, lo, hi, _s, _sc, lat, lng in spec])
+    for i, _n, _lo, _hi, score, scoreable, _lat, _lng in spec:
+        conn.execute(
+            "INSERT INTO scores (nces_school_id, school_year, safety_score, "
+            "transparency_grade, scoreable, method_version) VALUES (?, '2021-22', ?, 'A', ?, '0.2.0')",
+            (i, score, scoreable),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _ids(body):
+    return [r["nces_school_id"] for r in body["results"]]
+
+
+def test_level_filter_uses_serves_this_level_semantics(api_client):
+    client, get_conn = api_client
+    _seed_levels_and_scores(get_conn)
+
+    def ids_for(level):
+        return set(_ids(client.get(
+            "/api/schools/search", params={"q": "Testville", "level": level}
+        ).json()))
+
+    # DELTA K12 spans all three, so it must appear under every filter — the
+    # point of "serves this level" over one-bucket-per-school.
+    assert ids_for("elementary") == {"320048000001", "320048000004"}
+    assert ids_for("middle") == {"320048000002", "320048000004"}
+    assert ids_for("high") == {"320048000003", "320048000004"}
+
+    # Ungraded has no meaningful span; it must not be guessed into a level.
+    assert "320048000005" not in ids_for("elementary") | ids_for("middle") | ids_for("high")
+
+
+def test_unknown_level_and_sort_degrade_instead_of_erroring(api_client):
+    client, get_conn = api_client
+    _seed_levels_and_scores(get_conn)
+    resp = client.get(
+        "/api/schools/search", params={"q": "Testville", "level": "bogus", "sort": "bogus"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 5  # falls back to unfiltered / relevance
+
+
+def test_sort_by_safety_puts_unscored_last_in_both_directions(api_client):
+    client, get_conn = api_client
+    _seed_levels_and_scores(get_conn)
+
+    safest = _ids(client.get(
+        "/api/schools/search", params={"q": "Testville", "sort": "safest"}).json())
+    least = _ids(client.get(
+        "/api/schools/search", params={"q": "Testville", "sort": "least_safe"}).json())
+
+    assert safest[:4] == ["320048000005", "320048000002", "320048000003", "320048000001"]
+    assert least[:4] == ["320048000001", "320048000003", "320048000002", "320048000005"]
+    # DELTA K12 is scoreable=0 — it must not lead "least safe first".
+    assert safest[-1] == "320048000004"
+    assert least[-1] == "320048000004"
+
+
+def test_map_returns_all_matches_not_just_a_page(api_client):
+    client, get_conn = api_client
+    n = _seed_washoe_district(get_conn, n_filler=120)  # > one 50-row page
+
+    body = client.get("/api/schools/search/map", params={"q": "Washoe County"}).json()
+    assert body["total"] == n
+    assert len(body["markers"]) == body["plotted"]
+    assert body["truncated"] is False
+
+
+def test_map_reports_schools_it_cannot_plot(api_client):
+    client, get_conn = api_client
+    _seed_levels_and_scores(get_conn)
+
+    body = client.get("/api/schools/search/map", params={"q": "Testville"}).json()
+    # CHARLIE HIGH has no coordinates: counted in total, absent from markers.
+    assert body["total"] == 5
+    assert body["plotted"] == 4
+    assert "320048000003" not in [m["nces_school_id"] for m in body["markers"]]
+
+
+def test_map_respects_level_filter(api_client):
+    client, get_conn = api_client
+    _seed_levels_and_scores(get_conn)
+
+    body = client.get(
+        "/api/schools/search/map", params={"q": "Testville", "level": "elementary"}
+    ).json()
+    assert {m["nces_school_id"] for m in body["markers"]} == {"320048000001", "320048000004"}
+
+
+def test_map_truncates_at_cap_and_says_so(api_client):
+    client, get_conn = api_client
+    from school_safety_db.web import queries
+
+    _seed_washoe_district(get_conn, n_filler=30)
+    conn = get_conn()
+    conn.execute("UPDATE schools SET latitude=39.5, longitude=-119.8")
+    conn.commit()
+    total = conn.execute("SELECT COUNT(*) FROM schools").fetchone()[0]
+    body = queries.search_schools_map(conn, "Washoe County", None, None, cap=10)
+    conn.close()
+
+    assert body["truncated"] is True
+    assert body["plotted"] == 10
+    assert body["total"] == total
+
+
 def _seed_geo_rankings(get_conn):
     conn = get_conn()
     rows = [

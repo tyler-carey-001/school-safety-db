@@ -11,10 +11,21 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function searchSchools(q, state, { limit = 50, offset = 0 } = {}) {
+export function searchSchools(q, state, { limit = 50, offset = 0, level, sort } = {}) {
   const params = new URLSearchParams({ q, limit, offset });
   if (state) params.set("state", state);
+  if (level) params.set("level", level);
+  if (sort && sort !== "relevance") params.set("sort", sort);
   return getJSON(`/api/schools/search?${params.toString()}`);
+}
+
+// All matches with coordinates (capped server-side), not just the loaded page —
+// the map should not silently show a subset of what the list says it found.
+export function searchSchoolsMap(q, state, { level } = {}) {
+  const params = new URLSearchParams({ q });
+  if (state) params.set("state", state);
+  if (level) params.set("level", level);
+  return getJSON(`/api/schools/search/map?${params.toString()}`);
 }
 
 export function getSchool(ncesId) {

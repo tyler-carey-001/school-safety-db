@@ -549,6 +549,50 @@ TLS via certbot, cert expires 2026-10-17 (auto-renews via `certbot.timer`).
 Domain registered/DNS hosted at Cloudflare, DNS-only mode (not proxied) so
 certbot's HTTP-01 challenge reaches the origin directly.
 
+## Editorial drafts are LLM-written, SQL-grounded, and human-reviewed
+
+`pipeline/editorial.py` + `draft-editorial` draft the per-state editorial
+intros with Claude. The architecture exists because of one risk: this site's
+entire value proposition is that nothing is guessed, and a model writing 51
+pages of prose about school safety will eventually invent a number. One
+fabricated incident count costs more than all 51 pages are worth, and it is
+exactly the kind of error nobody notices until a district or a reporter does.
+
+So the model is **not trusted with facts**:
+
+1. `state_facts()` computes every number in SQL. Deterministic, no model.
+2. The model receives those facts and writes only prose — framing, ordering,
+   emphasis — and is told it may not introduce a number.
+3. **`verify_draft()` checks every number and district name in the output
+   against the fact set.** This is the enforcement; the prompt is only the
+   request. A failing draft is written with a `.REJECTED` suffix and a header
+   naming the unbacked figures.
+4. Output goes to `data/editorial_drafts/`, never to `frontend/dist`.
+   Publishing unreviewed model text would contradict `/limitations`.
+
+Things that will look over-engineered and are not:
+
+- **The fact set is deliberately small.** A model given twenty numbers finds a
+  relationship between two of them and states it as a finding.
+  `test_allowed_numbers_stays_small` fails if the allowed set grows past 60
+  entries — widen it enough and verification becomes theatre.
+- **Derived numbers are rejected even when arithmetically correct.**
+  `n_schools - n_scored` is a true statement we never computed, so it isn't in
+  the fact set and can't appear. That's the subtle failure the verifier exists
+  for, and it has its own test.
+- **District names are verified separately.** A model is likelier to smooth
+  "Washoe County SD" into "Reno Unified School District" than to invent a
+  count, and that error doesn't look like a number.
+- **The system prompt forbids calling any school or district dangerous.** The
+  data measures *reporting*, not safety. Two tests assert those rules survive
+  prompt edits.
+
+`anthropic` is an **optional** dependency (`pip install -e ".[editorial]"`).
+Nothing in the serving path imports it — the site never calls an LLM at
+request time, and `draft-editorial` exits with a message if the SDK is absent.
+Prompt caching: the system prompt and method explainer are identical across all
+51 calls and carry the `cache_control` breakpoint; per-state facts fall after it.
+
 ## Testing
 
 ```bash

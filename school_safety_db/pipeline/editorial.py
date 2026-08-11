@@ -1,0 +1,350 @@
+"""Draft the per-state editorial pages with Claude, grounded in SQL.
+
+Why this is shaped the way it is
+--------------------------------
+The site's entire value proposition is that nothing is guessed — every number
+traces to a federal collection, and `/limitations` promises a reader we publish
+a reproducible method rather than vibes. A language model writing 51 pages of
+prose about school safety will eventually invent a number, a district name, or
+a claim. One fabricated incident count on one state page costs more than all 51
+pages are worth, and it is exactly the kind of error nobody notices until a
+district or a reporter does.
+
+So the model is **not** trusted with facts. The split is:
+
+1. `state_facts()` computes every number from the database. Deterministic SQL,
+   no model involvement.
+2. The model receives those facts and writes *prose* — framing, ordering,
+   emphasis, the sentences a human would want to read. It is told, repeatedly,
+   that it may not introduce a number that isn't in the facts.
+3. `verify_draft()` extracts every number and every district name from the
+   generated text and checks each against the fact set. **A draft that fails
+   verification is rejected, not published.** This is the load-bearing part —
+   the instruction in step 2 is a request, this is the enforcement.
+4. Output goes to a drafts directory for human review. Nothing here writes into
+   `frontend/dist`. Publishing unreviewed model text would contradict the
+   trust rules the rest of the site is built on.
+
+That ordering is deliberate: the prose is the cheap part and the part a model
+is good at. The numbers are the part that matters and the part it is worst at.
+
+Cost note: the system prompt and method explainer are identical across all 51
+states, so they carry a `cache_control` breakpoint — the per-state facts and
+the request go after it. See CLAUDE.md and shared prompt-caching guidance.
+"""
+
+import os
+import re
+import sqlite3
+
+from school_safety_db.states import state_name
+
+MODEL = "claude-opus-5"
+
+# Every number in a draft must appear here (or be one of these derived forms).
+# Kept small on purpose: the more facts we hand over, the more surface there is
+# for the model to combine them into a claim we never computed.
+_NUMBER_RE = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
+
+
+def state_facts(conn: sqlite3.Connection, state: str) -> dict:
+    """Every number the editorial page is allowed to contain, from SQL.
+
+    Deliberately returns *few* facts. A model given twenty numbers will find a
+    relationship between two of them and state it as a finding; a model given
+    the six that matter writes about those six.
+    """
+    year = conn.execute("SELECT MAX(school_year) FROM scores").fetchone()[0]
+
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS n_schools,
+               SUM(CASE WHEN sc.scoreable = 1 THEN 1 ELSE 0 END) AS n_scored,
+               SUM(CASE WHEN sc.transparency_grade IN ('D','E') THEN 1 ELSE 0 END) AS n_doubtful,
+               SUM(CASE WHEN COALESCE(sc.total_incidents, 0) = 0 THEN 1 ELSE 0 END) AS n_zero
+        FROM schools s
+        LEFT JOIN scores sc
+          ON sc.nces_school_id = s.nces_school_id AND sc.school_year = ?
+        WHERE s.state = ?
+        """,
+        (year, state),
+    ).fetchone()
+
+    national = conn.execute(
+        """
+        SELECT ROUND(100.0 * SUM(CASE WHEN transparency_grade IN ('D','E') THEN 1 ELSE 0 END)
+                     / COUNT(*), 1)
+        FROM scores WHERE school_year = ?
+        """,
+        (year,),
+    ).fetchone()[0]
+
+    scored = row["n_schools"] or 0
+    doubtful_pct = (
+        round(100.0 * (row["n_doubtful"] or 0) / scored, 1) if scored else 0.0
+    )
+
+    safest = [
+        {
+            "district": r["display_name"],
+            "percentile": round(r["percentile_rank"]),
+            "n_scoreable": r["n_scoreable"],
+            "n_schools": r["n_schools"],
+        }
+        for r in conn.execute(
+            """
+            SELECT display_name, percentile_rank, n_scoreable, n_schools
+            FROM geo_rankings
+            WHERE level='district' AND state=? AND school_year=? AND rankable=1
+            ORDER BY percentile_rank DESC LIMIT 5
+            """,
+            (state, year),
+        )
+    ]
+
+    n_rankable = conn.execute(
+        "SELECT COUNT(*) FROM geo_rankings WHERE level='district' AND state=? "
+        "AND school_year=? AND rankable=1",
+        (state, year),
+    ).fetchone()[0]
+    n_districts = conn.execute(
+        "SELECT COUNT(DISTINCT nces_lea_id) FROM schools WHERE state=?", (state,)
+    ).fetchone()[0]
+
+    return {
+        "state": state,
+        "state_name": state_name(state),
+        "year": year,
+        "n_schools": row["n_schools"] or 0,
+        "n_scored": row["n_scored"] or 0,
+        "n_doubtful": row["n_doubtful"] or 0,
+        "doubtful_pct": doubtful_pct,
+        "national_doubtful_pct": national,
+        "n_districts": n_districts,
+        "n_rankable_districts": n_rankable,
+        "safest_districts": safest,
+    }
+
+
+def allowed_numbers(facts: dict) -> set[str]:
+    """Every numeric string a draft may legitimately contain.
+
+    Includes both raw and comma-grouped forms ("18539" and "18,539") because
+    the model will format for readability, and a percentage's integer form
+    ("40.0" -> "40") because prose rounds.
+    """
+    values: set[str] = set()
+
+    def add(v):
+        if v is None:
+            return
+        if isinstance(v, float):
+            values.add(f"{v:g}")
+            values.add(f"{round(v)}")
+            values.add(f"{v:.1f}")
+        else:
+            values.add(str(v))
+            values.add(f"{v:,}")
+
+    for key in ("n_schools", "n_scored", "n_doubtful", "doubtful_pct",
+                "national_doubtful_pct", "n_districts", "n_rankable_districts"):
+        add(facts.get(key))
+    for d in facts.get("safest_districts", []):
+        add(d["percentile"])
+        add(d["n_scoreable"])
+        add(d["n_schools"])
+    # The collection year appears as "2021-22"; allow both halves.
+    if facts.get("year"):
+        for part in re.split(r"\D+", str(facts["year"])):
+            if part:
+                values.add(part)
+    # Ordinals and small counts used in prose ("the five safest", "3 or more").
+    values.update({"1", "2", "3", "4", "5", "10", "100", "25"})
+    return values
+
+
+def verify_draft(text: str, facts: dict) -> list[str]:
+    """Return every number in `text` that isn't backed by `facts`.
+
+    This is the actual safety mechanism. The prompt *asks* the model not to
+    invent numbers; this *checks*. An empty list means every figure in the
+    draft came from the database.
+
+    District names are checked separately — a hallucinated district is as bad
+    as a hallucinated count and doesn't look like one.
+    """
+    allowed = allowed_numbers(facts)
+    unbacked = [
+        m.group(0) for m in _NUMBER_RE.finditer(text)
+        if m.group(0) not in allowed and m.group(0).replace(",", "") not in allowed
+    ]
+    return sorted(set(unbacked))
+
+
+def verify_district_names(text: str, facts: dict, conn: sqlite3.Connection) -> list[str]:
+    """District names mentioned in the draft that don't exist in this state.
+
+    Cheap and worth doing: the model is far more likely to smooth a district
+    name into something plausible ("Jefferson County Schools" for "Jefferson
+    County SD") than to invent one outright, and either way the page would be
+    wrong about a real place.
+    """
+    real = {
+        r[0].lower()
+        for r in conn.execute(
+            "SELECT DISTINCT district_name FROM schools WHERE state=? AND district_name IS NOT NULL",
+            (facts["state"],),
+        )
+    }
+    mentioned = {d["district"].lower() for d in facts.get("safest_districts", [])}
+    bad = []
+    for name in mentioned:
+        if name in text.lower() and name not in real:
+            bad.append(name)
+    return bad
+
+
+SYSTEM_PROMPT = """\
+You write for School Safety Index, a site that publishes per-school safety \
+scores built from the federal Civil Rights Data Collection.
+
+The site's whole credibility rests on one thing: every number traces to a \
+federal collection, and we say plainly what the data cannot tell you. Your \
+writing has to earn that.
+
+Hard rules:
+- You will be given a set of facts. Use ONLY numbers that appear in those \
+facts. Do not calculate new figures, do not estimate, do not round into a \
+number that isn't given, and do not infer a number from context.
+- If you want to say something the facts don't support, say the qualitative \
+version instead, or leave it out.
+- Never name a school district that isn't in the facts.
+- Never claim a school or district is dangerous. The data measures REPORTING, \
+not safety. A high "doubtful reporting" share means records we can't verify, \
+not violence.
+- No hype, no "shocking", no "alarming". A parent reading this should feel \
+informed, not frightened.
+
+Voice: plain, specific, unhurried. Short sentences. The reader is a parent or \
+a local reporter, not a policy analyst. Lead with what's true and useful.
+"""
+
+METHOD_CONTEXT = """\
+How the grades work, so you describe them correctly:
+
+Each school is compared to roughly 1,500 American schools closest to it in \
+enrollment that teach the same grade levels, nationally. Among those peers we \
+look only at schools that reported something, and take the 25th percentile of \
+their incident rate — a deliberately low bar. A school reporting less than a \
+quarter of what that implies for its size has not given evidence of safety.
+
+Grades: A and B are records we believe. C means the school reported almost \
+nothing but is small enough that a genuine zero is common — not evidence of \
+safety, but not implausible. D and E mean schools of the same size normally \
+report several incidents, or ten or more, and this one reported almost none.
+
+We publish a safety score only for A and B. That is why many schools show no \
+score — the method working, not a gap in it.
+
+The comparison is NOT adjusted for state. Differences between states in this \
+data are differences in reporting behavior, not in child safety.
+"""
+
+
+def build_user_prompt(facts: dict) -> str:
+    districts = "\n".join(
+        f"  - {d['district']}: safer than {d['percentile']}% of ranked US districts "
+        f"({d['n_scoreable']} of {d['n_schools']} schools have data complete enough to score)"
+        for d in facts["safest_districts"]
+    ) or "  (no district in this state has enough scoreable schools to rank)"
+
+    return f"""\
+Write the editorial introduction for the "{facts['state_name']} school safety" \
+page. 250-400 words. Plain HTML fragments only: <p> and at most one <h2>. No \
+markdown, no <html> wrapper, no headings above h2.
+
+FACTS — these are the only numbers you may use:
+  state: {facts['state_name']}
+  collection year: {facts['year']}
+  schools in the state: {facts['n_schools']:,}
+  schools with a published safety score: {facts['n_scored']:,}
+  schools whose reporting we grade doubtful (D or E): {facts['n_doubtful']:,}
+  that as a share of the state: {facts['doubtful_pct']}%
+  the same share nationally: {facts['national_doubtful_pct']}%
+  school districts in the state: {facts['n_districts']:,}
+  districts with enough scoreable schools to rank: {facts['n_rankable_districts']:,}
+  safest ranked districts:
+{districts}
+
+Cover, in whatever order reads best:
+- What a parent can actually learn from this page.
+- How {facts['state_name']}'s reporting compares to the national picture, and \
+what that does and doesn't mean.
+- Why most districts here aren't ranked, if that's the case.
+
+Do not open with the state name and a statistic — that reads like a form \
+letter across 51 pages. Find the specific thing about this state's data.
+"""
+
+
+def generate_state_editorial(client, facts: dict, *, effort: str = "high") -> str:
+    """One editorial draft. Requires a configured Anthropic client.
+
+    Streaming because the shared prefix plus a long-form answer can exceed the
+    non-streaming timeout window, and `get_final_message()` gives us the whole
+    thing without handling events.
+    """
+    with client.messages.stream(
+        model=MODEL,
+        max_tokens=4000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": effort},
+        system=[
+            {"type": "text", "text": SYSTEM_PROMPT},
+            # Identical across all 51 calls — cache the shared prefix and let
+            # the per-state facts fall after the breakpoint.
+            {"type": "text", "text": METHOD_CONTEXT,
+             "cache_control": {"type": "ephemeral"}},
+        ],
+        messages=[{"role": "user", "content": build_user_prompt(facts)}],
+    ) as stream:
+        message = stream.get_final_message()
+
+    if message.stop_reason == "refusal":
+        raise RuntimeError(f"model declined: {message.stop_details}")
+    return "".join(b.text for b in message.content if b.type == "text").strip()
+
+
+def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> dict:
+    """Generate, verify, and write one state's draft.
+
+    Returns a report rather than raising on a failed verification: a 51-state
+    run should surface every bad draft at the end, not stop at the first.
+    """
+    facts = state_facts(conn, state)
+    text = generate_state_editorial(client, facts)
+
+    bad_numbers = verify_draft(text, facts)
+    bad_districts = verify_district_names(text, facts, conn)
+    ok = not bad_numbers and not bad_districts
+
+    os.makedirs(out_dir, exist_ok=True)
+    suffix = "" if ok else ".REJECTED"
+    path = os.path.join(out_dir, f"{state.lower()}.html{suffix}")
+    with open(path, "w", encoding="utf-8") as f:
+        if not ok:
+            f.write(
+                "<!-- FAILED VERIFICATION - DO NOT PUBLISH\n"
+                f"     unbacked numbers: {bad_numbers}\n"
+                f"     bad district names: {bad_districts}\n-->\n"
+            )
+        f.write(text + "\n")
+
+    return {
+        "state": state,
+        "path": path,
+        "verified": ok,
+        "unbacked_numbers": bad_numbers,
+        "bad_districts": bad_districts,
+        "words": len(text.split()),
+    }

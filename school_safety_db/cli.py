@@ -382,5 +382,54 @@ def serve(
     uvicorn.run(**uvicorn_kwargs)
 
 
+@app.command()
+def draft_editorial(
+    state: str = typer.Option(None, "--state", help="Two-letter code; omit for every state"),
+    out: str = typer.Option("data/editorial_drafts", "--out", help="Where drafts are written"),
+):
+    """Draft the per-state editorial intros with Claude, grounded in SQL.
+
+    Writes DRAFTS for human review — it never touches frontend/dist. Every
+    number in a draft is verified against the database before the file is
+    kept; a draft that fails is written with a .REJECTED suffix and a header
+    naming the unbacked figures. See pipeline/editorial.py for why the model
+    is not trusted with facts.
+
+    Needs Anthropic credentials (ANTHROPIC_API_KEY, or an `ant auth login`
+    profile) and `pip install -e ".[editorial]"`.
+    """
+    try:
+        import anthropic
+    except ImportError:
+        typer.echo('anthropic SDK not installed - run: pip install -e ".[editorial]"')
+        raise typer.Exit(1)
+
+    from school_safety_db.pipeline import editorial as ed
+    from school_safety_db.pipeline.indexing import state_page_keys
+
+    client = anthropic.Anthropic()
+    conn = get_conn()
+    try:
+        states = [state.upper()] if state else state_page_keys(conn)
+        results = []
+        for st in states:
+            typer.echo(f"  drafting {st}...")
+            try:
+                results.append(ed.draft_state(conn, client, st, out))
+            except Exception as exc:  # one bad state must not kill a 51-state run
+                typer.echo(f"    FAILED: {exc}")
+                results.append({"state": st, "verified": False, "error": str(exc)})
+    finally:
+        conn.close()
+
+    ok = [r for r in results if r.get("verified")]
+    bad = [r for r in results if not r.get("verified")]
+    typer.echo(f"\n{len(ok)} verified, {len(bad)} rejected. Drafts in {out}/")
+    for r in bad:
+        detail = r.get("error") or f"unbacked {r.get('unbacked_numbers')} {r.get('bad_districts')}"
+        typer.echo(f"  REJECTED {r['state']}: {detail}")
+    typer.echo("\nDrafts are unreviewed model output. Read them before publishing.")
+
+
 if __name__ == "__main__":
     app()

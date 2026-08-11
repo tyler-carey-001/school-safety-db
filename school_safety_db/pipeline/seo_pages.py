@@ -373,7 +373,8 @@ def _district_slug_for(state: str, lea_id: str) -> str:
 
 # ----------------------------------------------------------- state pages ----
 
-def render_state_page(state: str, geo: dict | None, cities: list, districts: list, all_cities: list, year: str) -> str:
+def render_state_page(state: str, geo: dict | None, cities: list, districts: list,
+                      all_cities: list, all_districts: list, year: str) -> str:
     st_full = state_name(state)
     n_schools = geo["n_schools"] if geo else sum(c["n_schools"] for c in cities)
     n_scoreable = geo["n_scoreable"] if geo else 0
@@ -420,6 +421,17 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
         for k, d in all_cities
     )
 
+    # Every district, not just the ranked ones. The ranked table is capped at
+    # 25 and only 2,429 districts nationally clear the rankable gate, so
+    # without this ~16K district pages would be reachable only from their own
+    # schools' pages — a deeper crawl path than they deserve, since the
+    # district is the entity people search by name.
+    az_districts = "".join(
+        f'<a href="{district_url(state, slug)}" style="font-size:13px;text-decoration:none;'
+        f'display:inline-block;margin:0 14px 8px 0;">{_e(name)}</a>'
+        for name, slug in all_districts
+    )
+
     ranked_cities_section = ""
     if cities:
         ranked_cities_section = f"""
@@ -457,6 +469,10 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
   <section>
     <h2>Every {_e(st_full)} city with schools</h2>
     <div>{az}</div>
+  </section>
+  <section>
+    <h2>Every {_e(st_full)} school district</h2>
+    <div>{az_districts}</div>
   </section>
 """
     extra_head = _ld_script({
@@ -1200,7 +1216,17 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
             ),
             key=lambda t: t[1],
         )
-        html_doc = render_state_page(st, s, cities, districts, all_cities, geo_year or "")
+        all_districts = sorted(
+            (
+                (pretty_district(district_names[(st, lea)]), _district_slug_for(st, lea))
+                for (s2, lea) in by_district
+                if s2 == st and _district_slug_for(st, lea)
+            ),
+            key=lambda t: t[0],
+        )
+        html_doc = render_state_page(
+            st, s, cities, districts, all_cities, all_districts, geo_year or ""
+        )
         with open(os.path.join(dist_dir, "states", f"{st.lower()}.html"), "w", encoding="utf-8") as f:
             f.write(html_doc)
         states_written += 1

@@ -21,6 +21,13 @@ STATE_NAMES = {
     "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia",
     "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
     "PR": "Puerto Rico",
+    # Territories and BIE. Absent until 2026-08-11, which is why /states/gu
+    # rendered "GU school safety" — state_name() falls back to the raw code.
+    # These are real pages with real schools; CRDC covers them.
+    "AS": "American Samoa", "GU": "Guam", "MP": "Northern Mariana Islands",
+    "VI": "U.S. Virgin Islands",
+    # Not a state: NCES files Bureau of Indian Education schools under this code.
+    "BI": "Bureau of Indian Education",
 }
 
 # Reverse lookup for search: "nevada" -> "NV", "nv" -> "NV".

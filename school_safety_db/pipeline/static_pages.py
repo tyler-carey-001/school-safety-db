@@ -29,6 +29,7 @@ import re
 # STATE_NAMES/state_name moved to school_safety_db.states so web/queries.py can
 # use them for search without importing this module (which imports web.queries —
 # that would cycle). Re-exported below because seo_pages imports them from here.
+from school_safety_db.pipeline.indexing import ROBOTS_NOINDEX, is_indexable
 from school_safety_db.states import STATE_NAMES, state_name  # noqa: F401
 from school_safety_db.web import queries
 
@@ -44,6 +45,38 @@ COLORS = {
 }
 MIX_COLOR = {"serious": COLORS["serious"], "moderate": COLORS["caution"], "minor": COLORS["safe"]}
 MIX_LABEL = {"serious": "Serious / violent", "moderate": "Moderate", "minor": "Minor / conduct"}
+
+
+def _ld_script(data: dict) -> str:
+    """A JSON-LD <script> block.
+
+    json.dumps (not repr/f-string interpolation) — repr() produces
+    single-quoted Python literals, which is not valid JSON. The `</`
+    replacement stops a value containing "</script>" from breaking out of the
+    tag; json.dumps does not escape it.
+    """
+    return (
+        '<script type="application/ld+json">\n'
+        f"{json.dumps(data, indent=2).replace('</', '<\\/')}\n"
+        "</script>"
+    )
+
+
+def breadcrumb_ld(items: list[tuple[str, str]]) -> dict:
+    """schema.org BreadcrumbList from (name, url) pairs, in trail order.
+
+    Shared by the school pages and the geo pages: both already render a
+    breadcrumb line visually and neither annotated it, so the trail was
+    invisible to search engines.
+    """
+    return {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": name, "item": url}
+            for i, (name, url) in enumerate(items, 1)
+        ],
+    }
 
 
 def slugify(text: str) -> str:
@@ -329,15 +362,35 @@ def render_school_page(r: dict, city_slug: str | None = None) -> str:
             "addressRegion": r["state"],
             "addressCountry": "US",
         }
+        if r.get("zip"):
+            structured_data["address"]["postalCode"] = r["zip"]
+    if r.get("enrollment"):
+        structured_data["numberOfStudents"] = r["enrollment"]
+    if r.get("latitude") is not None and r.get("longitude") is not None:
+        structured_data["geo"] = {
+            "@type": "GeoCoordinates",
+            "latitude": r["latitude"],
+            "longitude": r["longitude"],
+        }
+
+    # The breadcrumb trail already renders visually below; this annotates the
+    # same path so it can appear in the SERP. Annotation only — no new UI.
+    crumbs = [("Home", f"{BASE_URL}/"), (state_name(r["state"]), f"{BASE_URL}{state_url(r['state'])}")]
+    if r["city"] and city_slug:
+        crumbs.append((pretty_city(r["city"]), f"{BASE_URL}{city_url(r['state'], city_slug)}"))
+    crumbs.append((r["name"], url))
+
     # json.dumps (not repr/f-string interpolation) — repr() produces
     # single-quoted Python literals, which is not valid JSON. The </
     # replacement guards against a school name that happens to contain
     # "</script>" breaking out of the tag (json.dumps doesn't escape it).
-    json_ld = (
-        '<script type="application/ld+json">\n'
-        f"{json.dumps(structured_data, indent=2).replace('</', '<\\/')}\n"
-        "</script>"
-    )
+    json_ld = _ld_script(structured_data) + "\n" + _ld_script(breadcrumb_ld(crumbs))
+
+    # A page for a school with no scores row has no incident table, no score
+    # and no verdict — its only unique content is its title. Thousands of those
+    # under one folder is the thin-content pattern Google scopes by directory,
+    # so they drag down the good pages beside them. See pipeline/indexing.py.
+    robots_meta = "" if is_indexable(r) else ROBOTS_NOINDEX + "\n"
 
     score_block = (
         f'<div style="font-family:\'Zilla Slab\',Georgia,serif;font-size:64px;font-weight:700;'
@@ -400,7 +453,7 @@ def render_school_page(r: dict, city_slug: str | None = None) -> str:
 <title>{_e(title)}</title>
 <meta name="description" content="{_e(description)}">
 <link rel="canonical" href="{url}">
-<meta property="og:type" content="website">
+{robots_meta}<meta property="og:type" content="website">
 <meta property="og:site_name" content="{SITE_NAME}">
 <meta property="og:title" content="{_e(title)}">
 <meta property="og:description" content="{_e(description)}">

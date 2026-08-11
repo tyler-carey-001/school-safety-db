@@ -23,11 +23,14 @@ the `rankable` gate.
 import os
 from datetime import date
 
+from school_safety_db.pipeline.indexing import indexable_school_ids, state_page_keys
 from school_safety_db.pipeline.static_pages import (
     BASE_URL,
     COLORS,
     SITE_NAME,
     _e,
+    _ld_script,
+    breadcrumb_ld,
     city_slug_map,
     city_url,
     pretty_city,
@@ -200,7 +203,40 @@ def render_city_page(state: str, city_key: str, display: str, geo: dict | None, 
     {_school_table(schools, show_district=True)}
   </section>
 """
-    return _page(title, description, city_url(state, _slug_for(state, city_key)), body)
+    # City and state pages carried no structured data at all despite rendering
+    # a breadcrumb trail and a ranked table — both are annotatable as-is.
+    path = city_url(state, _slug_for(state, city_key))
+    extra_head = _ld_script({
+        "@context": "https://schema.org",
+        "@type": "Place",
+        "name": f"{display}, {state}",
+        "url": f"{BASE_URL}{path}",
+        "address": {
+            "@type": "PostalAddress",
+            "addressLocality": display,
+            "addressRegion": state,
+            "addressCountry": "US",
+        },
+    }) + "\n" + _ld_script({
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": f"Schools in {display}, {state}",
+        "numberOfItems": len(schools),
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": i,
+                "name": s["name"],
+                "url": f"{BASE_URL}/schools/{s['nces_school_id']}",
+            }
+            for i, s in enumerate(schools[:50], 1)
+        ],
+    }) + "\n" + _ld_script(breadcrumb_ld([
+        ("Home", f"{BASE_URL}/"),
+        (state_name(state), f"{BASE_URL}{state_url(state)}"),
+        (f"{display}, {state}", f"{BASE_URL}{path}"),
+    ]))
+    return _page(title, description, path, body, extra_head=extra_head)
 
 
 # _slug_for is set per-run by generate_geo_pages (the slug map is computed
@@ -298,7 +334,33 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     <div>{az}</div>
   </section>
 """
-    return _page(title, description, state_url(state), body)
+    extra_head = _ld_script({
+        "@context": "https://schema.org",
+        "@type": "Place",
+        "name": st_full,
+        "url": f"{BASE_URL}{state_url(state)}",
+        "address": {
+            "@type": "PostalAddress",
+            "addressRegion": state,
+            "addressCountry": "US",
+        },
+    }) + "\n" + _ld_script({
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": f"{st_full} school safety scores and transparency grades",
+        "description": (
+            f"Safety scores and reporting-transparency grades for {n_schools:,} public "
+            f"schools in {st_full}, from the federal Civil Rights Data Collection."
+        ),
+        "url": f"{BASE_URL}{state_url(state)}",
+        "isBasedOn": ["https://civilrightsdata.ed.gov/", "https://nces.ed.gov/ccd/"],
+        "temporalCoverage": year,
+        "spatialCoverage": {"@type": "Place", "name": st_full},
+    }) + "\n" + _ld_script(breadcrumb_ld([
+        ("Home", f"{BASE_URL}/"),
+        (st_full, f"{BASE_URL}{state_url(state)}"),
+    ]))
+    return _page(title, description, state_url(state), body, extra_head=extra_head)
 
 
 def render_states_index(states: list, year: str) -> str:
@@ -481,6 +543,137 @@ def render_404_page() -> str:
     )
 
 
+HOME_MARKER_START = "<!-- ssi:prerendered-home:start -->"
+HOME_MARKER_END = "<!-- ssi:prerendered-home:end -->"
+HOME_HEAD_START = "<!-- ssi:home-head:start -->"
+HOME_HEAD_END = "<!-- ssi:home-head:end -->"
+
+
+def _replace_marked(text: str, start_marker: str, end_marker: str, block: str, anchor: str) -> str:
+    """Swap a marked block, or insert it before `anchor` if absent.
+
+    Both injected regions need this: without it a second `generate-geo-pages`
+    run appends a duplicate instead of updating in place.
+
+    Removal consumes the newline that followed the end marker, and `block`
+    supplies its own — otherwise every run leaves one more blank line than the
+    last and the file never converges. Not cosmetic: "running it twice is a
+    no-op" is the property that makes this safe to call from a deploy step.
+    """
+    start = text.find(start_marker)
+    if start != -1:
+        end = text.find(end_marker)
+        if end != -1:
+            after = end + len(end_marker)
+            if text[after:after + 1] == "\n":
+                after += 1
+            text = text[:start] + text[after:]
+    return text.replace(anchor, f"{block}\n{anchor}", 1)
+
+
+def render_home_content(state_codes: list[str], n_schools: int, year: str) -> str:
+    """The crawlable body of the homepage, injected into the SPA shell.
+
+    Why this shape rather than a separate home.html: `dist/index.html` is also
+    nginx's SPA fallback target, so replacing it would break every client-side
+    route. React 18's `createRoot().render()` replaces the container's children
+    on mount, so putting real content *inside* `<div id="root">` means a
+    crawler (and a JS-less reader) sees this, while a browser sees the app the
+    instant it hydrates. Nothing here needs JavaScript.
+    """
+    # Every state that HAS a page, not just the ranked ones — otherwise the
+    # five territory pages have no inbound link from the site's root and stay
+    # effectively orphaned even though they now exist.
+    state_links = "".join(
+        f'<li><a href="{state_url(st)}">{_e(state_name(st))}</a></li>'
+        for st in sorted(state_codes, key=state_name)
+    )
+    return f"""{HOME_MARKER_START}
+<div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif;color:{COLORS['ink']};">
+  <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 14px;">
+    School safety scores for every US public school</h1>
+  <p style="font-size:16px;line-height:1.6;max-width:65ch;color:{COLORS['mutedSolid']};">
+    Safety scores and reporting-transparency grades for {n_schools:,} public schools,
+    built from the federal Civil Rights Data Collection ({_e(year)}) and NCES school
+    directory. Every score shows the incident counts behind it, and schools whose
+    reporting we don't find credible are marked rather than scored as safe.</p>
+  <p style="font-size:16px;line-height:1.6;max-width:65ch;">
+    <a href="/states">Browse safety rankings by state</a> ·
+    <a href="/methodology">How the score works</a></p>
+  <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:22px;margin:28px 0 10px;">
+    School safety by state</h2>
+  <ul style="columns:3;font-size:15px;line-height:1.9;list-style:none;padding:0;">{state_links}</ul>
+</div>
+{HOME_MARKER_END}"""
+
+
+def inject_home_content(dist_dir: str, state_codes: list[str], n_schools: int, year: str) -> bool:
+    """Put crawlable content into the SPA shell's #root, idempotently.
+
+    Re-running replaces the marked block rather than appending a second copy —
+    `generate-geo-pages` is run standalone as well as from deploy.sh, and the
+    shell is re-rsynced (marker-free) from the vite build on every deploy, so
+    this has to handle both the already-injected and the pristine case.
+    """
+    path = os.path.join(dist_dir, "index.html")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        shell = f.read()
+
+    start = shell.find(HOME_MARKER_START)
+    if start != -1:
+        end = shell.find(HOME_MARKER_END)
+        if end == -1:
+            return False
+        shell = shell[:start] + shell[end + len(HOME_MARKER_END):]
+
+    content = render_home_content(state_codes, n_schools, year)
+    if '<div id="root"></div>' in shell:
+        shell = shell.replace('<div id="root"></div>', f'<div id="root">{content}</div>', 1)
+    elif '<div id="root">' in shell:
+        shell = shell.replace('<div id="root">', f'<div id="root">{content}', 1)
+    else:
+        return False
+
+    # Dataset is the one that earns its keep here: this genuinely is a dataset
+    # with federal provenance, which makes the corpus eligible for Google
+    # Dataset Search — a surface none of the competitors are on.
+    ld = HOME_HEAD_START + "\n" + _ld_script({
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": SITE_NAME,
+        "url": f"{BASE_URL}/",
+        "potentialAction": {
+            "@type": "SearchAction",
+            "target": {"@type": "EntryPoint", "urlTemplate": f"{BASE_URL}/?q={{search_term_string}}"},
+            "query-input": "required name=search_term_string",
+        },
+    }) + "\n" + _ld_script({
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": "US public school safety scores and transparency grades",
+        "description": (
+            "Per-school safety scores and reporting-transparency grades for US public "
+            "schools, derived from the federal Civil Rights Data Collection and the "
+            "NCES Common Core of Data."
+        ),
+        "url": f"{BASE_URL}/",
+        "creator": {"@type": "Organization", "name": SITE_NAME, "url": f"{BASE_URL}/"},
+        "isBasedOn": [
+            "https://civilrightsdata.ed.gov/",
+            "https://nces.ed.gov/ccd/",
+        ],
+        "temporalCoverage": year,
+        "license": f"{BASE_URL}/methodology",
+    }) + "\n" + HOME_HEAD_END
+    shell = _replace_marked(shell, HOME_HEAD_START, HOME_HEAD_END, ld, "</head>")
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(shell)
+    return True
+
+
 # ------------------------------------------------------------- generation ----
 
 def generate_geo_pages(conn, dist_dir: str) -> dict:
@@ -543,7 +736,12 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         cities_written += 1
 
     # ---- state pages ----
-    states = [
+    # Ranked states drive the /states index (it's a leaderboard), but the set of
+    # state PAGES comes from `state_page_keys` — every state with schools,
+    # whether or not it has enough scoreable ones to rank. Sourcing pages from
+    # geo_rankings gave 52 pages while the sitemap advertised 57, so AS, BI, GU,
+    # MP and VI were submitted to Google and served a blank shell.
+    ranked_states = [
         dict(r)
         for r in conn.execute(
             "SELECT * FROM geo_rankings WHERE level='state' AND school_year=? "
@@ -551,10 +749,11 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
             (geo_year,),
         )
     ]
+    geo_state = {s["state"]: s for s in ranked_states}
     os.makedirs(os.path.join(dist_dir, "states"), exist_ok=True)
     states_written = 0
-    for s in states:
-        st = s["state"]
+    for st in state_page_keys(conn):
+        s = geo_state.get(st)   # None for unranked states; render_state_page handles it
         cities = [
             dict(r)
             for r in conn.execute(
@@ -585,7 +784,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         states_written += 1
 
     with open(os.path.join(dist_dir, "states.html"), "w", encoding="utf-8") as f:
-        f.write(render_states_index(states, geo_year or ""))
+        f.write(render_states_index(ranked_states, geo_year or ""))
 
     with open(os.path.join(dist_dir, "methodology.html"), "w", encoding="utf-8") as f:
         f.write(render_methodology_page())
@@ -595,14 +794,26 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     with open(os.path.join(dist_dir, "404.html"), "w", encoding="utf-8") as f:
         f.write(render_404_page())
 
-    return {"cities": cities_written, "states": states_written}
+    # The homepage is the site's most important URL and was its weakest: a
+    # 1.4KB shell with no body content at all. Must run after the state pages
+    # so the links it emits already exist on disk.
+    n_schools = conn.execute("SELECT COUNT(*) FROM schools").fetchone()[0]
+    home_injected = inject_home_content(dist_dir, state_page_keys(conn), n_schools, year or "")
+
+    return {
+        "cities": cities_written,
+        "states": states_written,
+        "home_injected": home_injected,
+    }
 
 
 # ---------------------------------------------------------------- sitemap ----
 
-def _sitemap_xml(urls: list[str], lastmod: str) -> str:
+def _sitemap_xml(urls: list[tuple[str, str]]) -> str:
+    """`urls` is (loc, lastmod) pairs — lastmod varies by URL class, so it can
+    no longer be one value stamped across the whole file."""
     entries = "".join(
-        f"<url><loc>{_e(u)}</loc><lastmod>{lastmod}</lastmod></url>" for u in urls
+        f"<url><loc>{_e(u)}</loc><lastmod>{lastmod}</lastmod></url>" for u, lastmod in urls
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -611,40 +822,74 @@ def _sitemap_xml(urls: list[str], lastmod: str) -> str:
     )
 
 
+def _lastmods(conn) -> dict[str, str]:
+    """Real per-class `lastmod` values.
+
+    Every URL used to carry `date.today()`, re-dated on every regeneration —
+    which trains a crawler to ignore the field entirely, since the whole corpus
+    claims to have changed every time we deploy. Per-school precision is
+    available (`scores.computed_at` is per row) but meaningless: one batch job
+    writes them all in the same second. Per-class is honest and cheap.
+    """
+    today = date.today().isoformat()
+
+    def _max(sql: str) -> str:
+        row = conn.execute(sql).fetchone()
+        value = row[0] if row else None
+        # computed_at is 'YYYY-MM-DD HH:MM:SS'; sitemaps want the date.
+        return value[:10] if value else today
+
+    return {
+        "schools": _max("SELECT MAX(computed_at) FROM scores"),
+        "geo": _max("SELECT MAX(computed_at) FROM geo_rankings"),
+        "static": today,
+    }
+
+
 def generate_sitemap(conn, dist_dir: str) -> dict:
     """sitemap.xml (index) + sharded sitemap files + robots.txt. URL set is
     derived from the DB with the same logic the page generators use, so the
     sitemap and the actual generated pages can't drift apart."""
     slugs = city_slug_map(conn)
-    lastmod = date.today().isoformat()
+    lastmods = _lastmods(conn)
 
+    # Only pages with content. Submitting the ~6.8K schools that have no scores
+    # row at all asks Google to index a page whose only unique text is its
+    # title — see pipeline/indexing.py.
+    indexable = indexable_school_ids(conn)
     school_urls = [
-        f"{BASE_URL}/schools/{r[0]}"
+        (f"{BASE_URL}/schools/{r[0]}", lastmods["schools"])
         for r in conn.execute("SELECT nces_school_id FROM schools ORDER BY nces_school_id")
+        if r[0] in indexable
     ]
     city_urls = [
-        f"{BASE_URL}{city_url(st, slug)}" for (st, _key), slug in sorted(slugs.items(), key=lambda kv: (kv[0][0], kv[1]))
+        (f"{BASE_URL}{city_url(st, slug)}", lastmods["geo"])
+        for (st, _key), slug in sorted(slugs.items(), key=lambda kv: (kv[0][0], kv[1]))
     ]
+    # Same source of truth as the page generator, or the two disagree and we
+    # submit URLs that were never written (AS/BI/GU/MP/VI served blank pages).
     state_urls = [
-        f"{BASE_URL}{state_url(r[0])}"
-        for r in conn.execute("SELECT DISTINCT state FROM schools ORDER BY state")
+        (f"{BASE_URL}{state_url(st)}", lastmods["geo"]) for st in state_page_keys(conn)
     ]
+    # /rankings and /guide/affordable-safe-schools are deliberately absent:
+    # they are SPA-only, with no pre-rendered HTML, so submitting them asks
+    # Google to index a 1.4KB empty shell. Re-add them when they get generated
+    # pages of their own.
     static_urls = [
-        f"{BASE_URL}/",
-        f"{BASE_URL}/rankings",
-        f"{BASE_URL}/guide/affordable-safe-schools",
-        f"{BASE_URL}/methodology",
-        f"{BASE_URL}/states",
+        (f"{BASE_URL}/", lastmods["static"]),
+        (f"{BASE_URL}/methodology", lastmods["static"]),
+        (f"{BASE_URL}/states", lastmods["geo"]),
     ]
 
     all_urls = static_urls + state_urls + city_urls + school_urls
     shards = [all_urls[i : i + SHARD_SIZE] for i in range(0, len(all_urls), SHARD_SIZE)]
 
+    lastmod = max(lastmods.values())
     shard_names = []
     for i, shard in enumerate(shards, 1):
         name = f"sitemap-{i}.xml"
         with open(os.path.join(dist_dir, name), "w", encoding="utf-8") as f:
-            f.write(_sitemap_xml(shard, lastmod))
+            f.write(_sitemap_xml(shard))
         shard_names.append(name)
 
     index = (

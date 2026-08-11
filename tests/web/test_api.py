@@ -345,4 +345,10 @@ def test_non_scoreable_school_never_returns_a_fabricated_score(api_client):
     body = resp.json()
     assert body["safety_score"] is None
     assert body["scoreable"] is False
-    assert "non-reporting" in body["verdict"] or "insufficient" in body["verdict"].lower()
+    # The verdict must explain the absence rather than leaving a blank where a
+    # score would be. Wording changed at METHOD_VERSION 1.0.0 — it now
+    # describes the record ("reported almost nothing", "doesn't publish a
+    # score") instead of asserting "non-reporting", which is a claim about the
+    # school that the data can't support for any individual case.
+    assert "score" in body["verdict"].lower()
+    assert not body["verdict"].startswith("Serious incidents run")

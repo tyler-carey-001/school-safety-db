@@ -102,9 +102,15 @@ export default function SchoolReportPage() {
             padding: "14px 18px", marginBottom: 14, fontSize: 13.5, color: T.ink,
           }}
         >
-          <strong>Why no score?</strong> We never grade a non-reporter as "safe."
-          When a school reports far less than similar peers, we withhold the
-          score and flag the data instead.
+          {/* Must stay in step with pipeline/static_pages.py's no_score_note —
+              tests/unit/test_static_pages.py enforces it, and the static page
+              is what production actually serves for /schools/{id}. */}
+          <strong>Why no score?</strong>{" "}
+          {s.transparency_grade === "C"
+            ? "This school reported almost nothing. At its size a genuine zero is common enough that we won't call the record implausible — but it isn't evidence of safety either, so there's no score."
+            : (s.transparency_grade === "D" || s.transparency_grade === "E") && s.expected_incidents
+              ? `Schools of this size and grade range typically report about ${Math.round(s.expected_incidents).toLocaleString()} incidents in a collection year; this one reported almost none. A record that thin can't support a safety score in either direction, so we don't publish one.`
+              : "This school's record doesn't cover enough of the federal categories to support a score."}
         </div>
       )}
 

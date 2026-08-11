@@ -89,9 +89,10 @@ def _page(title: str, description: str, path: str, body: str, extra_head: str = 
 <div style="max-width:860px;margin:0 auto;padding:26px 16px 60px;">
 {body}
   <footer style="font-size:12.5px;color:{COLORS['mutedSolid']};line-height:1.6;padding:6px 4px;">
-    <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a>.</strong> Scores weight serious,
-    hard-to-hide incidents most heavily, normalize per 1,000 students, and never grade a suspected non-reporter as
-    "safe." Sources: U.S. Dept. of Education Civil Rights Data Collection, NCES Common Core of Data, Zillow Home
+    <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a> ·
+    <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents most heavily,
+    normalize per 1,000 students, and publish no score at all for a school whose own reporting doesn't support
+    one. Sources: U.S. Dept. of Education Civil Rights Data Collection, NCES Common Core of Data, Zillow Home
     Value Index. Data reflects what schools reported and may undercount actual incidents. Not a prediction of
     future safety — pair it with your own visits and judgment.
   </footer>
@@ -405,16 +406,26 @@ _FAQ = [
         "home-price cross-reference on city pages.",
     ),
     (
-        "Why does a school show 'insufficient data' instead of a score?",
-        "Usually because it reported implausibly little compared to similar schools. We never "
-        "grade a suspected non-reporter as safe — hiding incidents should not earn a better "
-        "score than honestly reporting them.",
+        "Why does a school show no safety score?",
+        "Because its record doesn't support one. We publish a score only for schools graded A or "
+        "B for transparency. A school that reported almost nothing has told us nothing about how "
+        "safe it is, and scoring it anyway would rank it among the safest in the country — which "
+        "is exactly backwards. About 42% of schools have no score for this reason.",
     ),
     (
         "What is the transparency grade?",
-        "A separate A–F measure of how completely a school reported, independent of how many "
-        "incidents it had. A school can have many reported incidents and an A for transparency — "
-        "that data is more trustworthy than a suspicious row of zeros.",
+        "An A–F measure of how much a school's own reporting supports a claim about its safety, "
+        "separate from how many incidents it had. A school with many reported incidents can earn "
+        "an A: it told us what happened. A school that reported nothing cannot, however clean "
+        "the row looks.",
+    ),
+    (
+        "My child's school reported zero incidents. Are you calling it a liar?",
+        "No. For a small school a genuine zero is common, and those schools are graded C — not "
+        "evidence of safety, but not implausible either. A D or an E means schools of the same "
+        "size and grade range across the country normally report several incidents, or ten or "
+        "more, and this one reported almost none. That is a statement about the record, not an "
+        "accusation about the school.",
     ),
     (
         "Can I use this to pick a home or advise clients?",
@@ -426,7 +437,7 @@ _FAQ = [
 ]
 
 
-def render_methodology_page() -> str:
+def render_methodology_page(reference_table: str = "") -> str:
     title = f"How Scores Work — Methodology & Data Sources | {SITE_NAME}"
     description = (
         "How School Safety Index turns federal CRDC incident data into safety scores and "
@@ -470,20 +481,57 @@ def render_methodology_page() -> str:
       law-enforcement referrals — are weighted 6×. Moderate incidents 2×. Minor conduct issues 0.5×. A school with
       200 dress-code writeups is not the same as a school with 20 assaults.</li>
       <li><strong>Normalize per 1,000 students,</strong> so big schools aren't penalized for being big.</li>
-      <li><strong>Protect small schools from bad luck.</strong> Rates are statistically shrunk toward the district
-      average, so one incident at a 90-student school doesn't brand it dangerous.</li>
-      <li><strong>Rank nationally.</strong> The final score is a percentile against every scored U.S. school —
-      higher is safer.</li>
+      <li><strong>Protect small schools from bad luck.</strong> Rates are statistically shrunk toward the rate of
+      similar-sized schools, so one incident at a 90-student school doesn't brand it dangerous.</li>
+      <li><strong>Rank nationally.</strong> The final score is a percentile against every school we were able to
+      score — higher is safer.</li>
     </ol>
   </section>
 
   <section>
-    <h2>The transparency grade — why we refuse to score some schools</h2>
-    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">The most dangerous number in school data is a fake
-    zero. A large school reporting zero incidents in every category, in a district where peers report plenty, is
-    far more likely hiding problems than free of them. Those schools get a failing transparency grade and
-    <em>no safety score at all</em> — flagged as suspected non-reporters instead of rewarded as "safe." Reporting
-    completeness (A–F) is always shown next to the score so you know how much to trust it.</p>
+    <h2>The transparency grade — and why most schools have no score</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">The most dangerous number in school data is a zero
+    that never happened. So before scoring a school we ask a narrower, answerable question:
+    <strong>does this school's own report support any claim about its safety?</strong></p>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">For every school we build a comparison group of the
+    roughly 1,500 American schools closest to it in enrollment that teach the same grade levels. Within that group
+    we look only at the schools that reported <em>something</em>, and take the 25th percentile of their incident
+    rate — deliberately a low bar, the rate of a low-reporting peer, not a typical one. Multiplied by the school's
+    own enrollment, that gives the number of incidents a low-reporting school its size would have filed. A school
+    that reported less than a quarter of that number has not given us evidence of safety, and we cap its grade
+    accordingly.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>We do not adjust this comparison for
+    state.</strong> The share of schools reporting nothing ranges from 13% in Georgia to 96% in Puerto Rico. Those
+    are differences in reporting behavior, not in child safety, and hiding them behind a state-level baseline
+    would be the opposite of what this site is for.</p>
+    <table style="margin:6px 0 10px;">
+      <thead><tr><th>GRADE</th><th>MEANS</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A</strong></td><td>Reported every federal category, at a rate in line with peers.</td></tr>
+        <tr><td><strong>B</strong></td><td>Reported in line with peers, but one or more categories are missing.</td></tr>
+        <tr><td><strong>C</strong></td><td>Reported almost nothing — but at this school's size a genuine zero is
+          common enough that we can't call it implausible. <em>Not evidence of safety.</em></td></tr>
+        <tr><td><strong>D</strong></td><td>Reported almost nothing, and schools its size normally report at least 3.</td></tr>
+        <tr><td><strong>E</strong></td><td>Reported almost nothing, and schools its size normally report 10 or more.</td></tr>
+        <tr><td><strong>F</strong></td><td>No usable record at all.</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:14px;line-height:1.6;margin:0;"><strong>A safety score is published only for A and B.</strong>
+    A school that filed nothing scores near-zero on incident rate, so scoring it would rank it among the safest in
+    the country. About 42% of schools therefore have no score — that is the method working, not a gap in it.</p>
+  </section>
+
+  <section>
+    <h2>The bar, in actual numbers</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">These are the reference rates the grades above were
+    computed from — incidents per 1,000 students, at the 25th percentile of reporting peers. Anyone can reproduce
+    them from the public CRDC file. A school is under-reporting when it files less than a quarter of what its own
+    row here implies for its enrollment.</p>
+    {reference_table}
+    <p style="font-size:13px;line-height:1.6;color:{COLORS['mutedSolid']};margin:8px 0 0;">Read across: a
+    1,200-student high school whose peers report 12.0 per 1,000 would be expected to file about 14 incidents. Filing
+    3 or fewer puts it under the quarter mark; the grade then depends on how many incidents are missing in absolute
+    terms — 3 or more short is a D, 10 or more short is an E.</p>
   </section>
 
   <section>
@@ -501,17 +549,213 @@ def render_methodology_page() -> str:
     <ul style="font-size:14px;line-height:1.7;padding-left:20px;margin:0;">
       <li>Scores reflect <strong>reported</strong> incidents in a federal collection year. Real incidents are
       undercounted everywhere; that's exactly why the transparency grade exists.</li>
-      <li>The current data covers one collection year — trends will appear as more years are loaded.</li>
-      <li>Fully-virtual schools can be flagged as non-reporters even though having no campus genuinely means no
-      campus incidents — check the school type before reading an "insufficient data" flag as suspicious.</li>
+      <li>The current data is the 2021-22 collection — a school year affected by the pandemic, with attendance
+      patterns unlike a normal year. It is the most recent CRDC available. Trends will appear as more years load.</li>
+      <li><strong>We under-flag on purpose.</strong> The comparison bar is built from what schools actually file,
+      and those schools are themselves partly non-reporters — so the bar is biased low. We only flag records that
+      are implausible even by that permissive standard.</li>
+      <li>Fully-virtual schools have no campus, so a genuine zero is expected. NCES does not currently publish a
+      virtual flag we can load, so we identify them by name — imperfectly. A cyber school graded D or E is very
+      likely reporting correctly.</li>
       <li>This is <strong>not a prediction</strong> of what will happen to any student, and not a substitute for
       visiting a school or talking to its community.</li>
     </ul>
+    <p style="font-size:14px;line-height:1.6;margin:10px 0 0;">The fuller version of this — including the strongest
+    arguments <em>against</em> publishing school safety data at all — is on the
+    <a href="/limitations">limitations and objections page</a>.</p>
   </section>
 
   {faq_html}
 """
     return _page(title, description, "/methodology", body, extra_head=extra_head)
+
+
+def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: list[int]) -> str:
+    """The published peer reference rates.
+
+    Rendered from the values actually stored on `scores`, not recomputed, so
+    the table can never drift from the grades it explains. This is the single
+    most credibility-building artifact on the site: a reader can reproduce it
+    from the public CRDC file in ten lines of pandas.
+    """
+    head = "".join(f'<th style="text-align:right;">{a:,}</th>' for a in anchors)
+    body = "".join(
+        "<tr><td style='font-weight:600;'>{}</td>{}</tr>".format(
+            _e(level.title()),
+            "".join(
+                f'<td style="text-align:right;">{v:.1f}</td>' if v is not None
+                else '<td style="text-align:right;">—</td>'
+                for v in values
+            ),
+        )
+        for level, values in rows
+    )
+    return (
+        f"<table><thead><tr><th>SCHOOL TYPE</th>{head}</tr>"
+        "<tr><th></th>"
+        + "".join(
+            f'<th style="text-align:right;font-weight:400;">students</th>' for _ in anchors
+        )
+        + f"</tr></thead><tbody>{body}</tbody></table>"
+    )
+
+
+def peer_reference_table(conn, anchors=(100, 300, 500, 800, 1200, 1800)) -> str:
+    """Pull the reference curve out of `scores.peer_reference_rate`."""
+    rows = []
+    for level in ("elementary", "middle", "high"):
+        values = []
+        for anchor in anchors:
+            row = conn.execute(
+                """
+                SELECT sc.peer_reference_rate
+                FROM scores sc
+                JOIN school_years sy USING (nces_school_id, school_year)
+                WHERE sc.peer_cohort LIKE ? || '|%'
+                  AND sc.peer_reference_rate IS NOT NULL
+                ORDER BY ABS(sy.enrollment - ?)
+                LIMIT 1
+                """,
+                (level, anchor),
+            ).fetchone()
+            values.append(row[0] if row else None)
+        rows.append((level, values))
+    return render_reference_table(rows, list(anchors))
+
+
+_LIMITATIONS_FAQ = [
+    (
+        "Isn't this data racially biased?",
+        "Arrests and law-enforcement referrals — the categories we weight most heavily — have the "
+        "best-documented racial disparities in the entire collection. A school is partly being "
+        "measured on its own discipline practices. We exclude suspensions and expulsions from the "
+        "score entirely, publish the severity mix so you can see what a score is made of, and "
+        "treat this as a real limitation rather than a solved problem.",
+    ),
+    (
+        "Schools under-report. Doesn't that make the whole thing meaningless?",
+        "It would, if we scored every school. That's why the transparency grade exists and why "
+        "about 42% of schools have no safety score at all. The share of schools reporting nothing "
+        "ranges from 13% in Georgia to 96% in Puerto Rico — we surface that rather than "
+        "normalizing it away.",
+    ),
+    (
+        "Should sites publish school safety data at all?",
+        "It's a fair question and the strongest objection on this page. Our answer: the data is "
+        "already public and already federally mandated. What wasn't available was a comparison — "
+        "and a number without a comparison is what actually misleads people. We try to earn that "
+        "by refusing to score thin records, showing denominators, and publishing the method.",
+    ),
+]
+
+
+def render_limitations_page() -> str:
+    """The objections page.
+
+    Exists for two audiences at once: a skeptical reader deciding whether to
+    trust the site, and the professional counterparties (associations, MLSs,
+    portals) whose first question is always some version of "isn't this data
+    biased?". Each objection is stated in its strongest form BEFORE the
+    response — an objections page that strawmans its objections is worth less
+    than no page at all.
+    """
+    title = f"Limitations & Objections — What This Data Can't Tell You | {SITE_NAME}"
+    description = (
+        "The strongest arguments against school safety data — racial bias in discipline "
+        "reporting, systematic under-reporting, self-report bias, and whether this should be "
+        "published at all — and how School Safety Index answers each."
+    )
+    faq_ld = _ld_script({
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {"@type": "Question", "name": q,
+             "acceptedAnswer": {"@type": "Answer", "text": a}}
+            for q, a in _LIMITATIONS_FAQ
+        ],
+    })
+
+    body = f"""
+  <div class="crumbs"><a href="/">Home</a> › Limitations &amp; objections</div>
+  <h1>What this data can't tell you</h1>
+  <p style="font-size:14.5px;line-height:1.6;max-width:70ch;">Every objection below is one we think is
+  serious. They are stated here in their strongest form, before our response, because an objections page
+  that argues with a weakened version of the objection isn't worth reading. If you only read one section,
+  read the fourth.</p>
+
+  <section>
+    <h2>1. The underlying data carries the bias of school discipline</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>The objection.</strong> Arrests and
+    referrals to law enforcement are the incident categories with the best-documented racial disparities in
+    American schools. Two schools with identical student behavior can produce very different numbers depending
+    on whether administrators call police. A score built on those counts partly measures how a school
+    <em>polices</em> its students, not how safe it is — and it will systematically disadvantage schools
+    serving Black and disabled students, who are referred and arrested at higher rates.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0;"><strong>What we do about it.</strong> Suspensions,
+    expulsions and corporal punishment — the most discretionary responses — are excluded from the safety score
+    entirely. Every school page shows the severity mix behind its score, so a score driven by arrests is
+    visibly different from one driven by weapons or assaults. What we do <em>not</em> claim is that this
+    solves the problem. It doesn't. A reader comparing two schools should look at what kinds of incidents
+    each reported, not only at the number.</p>
+  </section>
+
+  <section>
+    <h2>2. Under-reporting is pervasive, and worse in some places than others</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>The objection.</strong> Schools
+    self-report to CRDC once every two years, with no audit. A large share report implausibly little. Any
+    ranking built on that data mostly ranks reporting diligence, and quietly rewards the schools that
+    disclose least.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0;"><strong>What we do about it.</strong> This is the
+    objection the site is built around. We compare each school's reporting to ~1,500 schools of its size and
+    grade range nationally, and refuse to publish a safety score for any school whose record doesn't support
+    one — about 42% of them. The share of schools reporting nothing ranges from 13% in Georgia to 96% in
+    Puerto Rico, and we deliberately do not adjust for state, because doing so would define each state's
+    reporting culture as its own normal. See the <a href="/methodology">methodology</a> for the exact test.</p>
+  </section>
+
+  <section>
+    <h2>3. We can only catch under-reporting that is extreme</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>The objection.</strong> The bar you
+    compare schools against is itself built from self-reported data. If most schools under-report, the bar is
+    too low, and a school that under-reports moderately sails past it with an A.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0;"><strong>This is correct and we don't have a fix.</strong>
+    The comparison is circular by construction, so it is biased toward leniency: we only flag records that are
+    implausible even by the permissive standard of what schools actually file. <strong>We under-flag on
+    purpose.</strong> An A means "this record is consistent with its peers," not "this record is complete and
+    true." Read it that way.</p>
+  </section>
+
+  <section>
+    <h2>4. Maybe this shouldn't be published at all</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>The objection.</strong> Publishing
+    school-level safety comparisons can accelerate the decline of schools already struggling — families with
+    the means to leave do, enrollment and funding follow, and the ranking becomes self-fulfilling. The
+    families least able to act on the information bear the cost of it being public. Several major real-estate
+    platforms removed crime and safety layers for versions of this reason.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;"><strong>Our answer, and its limits.</strong> This
+    data is already public and already federally mandated; what was missing was a comparison. A raw incident
+    count with nothing to compare it to is what actually misleads a parent — it looks like a fact and behaves
+    like an insinuation. We think the honest response to "this could be misused" is to build against misuse:
+    no score for thin records, denominators shown everywhere, no "worst schools" page, no predictive claims,
+    and a published method anyone can check.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0;">That is a position, not a proof. If you think a
+    school's page here is wrong or unfair, we would rather hear it than not.</p>
+  </section>
+
+  <section>
+    <h2>Also true, and less argued about</h2>
+    <ul style="font-size:14px;line-height:1.7;padding-left:20px;margin:0;">
+      <li>The current data is the <strong>2021-22 collection</strong> — a pandemic-affected school year, and
+      the most recent CRDC released. It describes a year that has ended.</li>
+      <li>Fully-virtual schools have no campus, so a zero is genuine. NCES publishes no virtual flag we can
+      load, so we identify them by name and get it wrong sometimes.</li>
+      <li>One collection year means <strong>no trends</strong>. A single year cannot distinguish a bad year
+      from a bad school.</li>
+      <li>This is not a prediction about any individual student, and not a substitute for visiting.</li>
+    </ul>
+  </section>
+"""
+    return _page(title, description, "/limitations", body, extra_head=faq_ld)
 
 
 def render_404_page() -> str:
@@ -787,10 +1031,13 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         f.write(render_states_index(ranked_states, geo_year or ""))
 
     with open(os.path.join(dist_dir, "methodology.html"), "w", encoding="utf-8") as f:
-        f.write(render_methodology_page())
+        f.write(render_methodology_page(peer_reference_table(conn)))
 
     # nginx's error_page target. Written here so it can never be missing while
     # the config references it.
+    with open(os.path.join(dist_dir, "limitations.html"), "w", encoding="utf-8") as f:
+        f.write(render_limitations_page())
+
     with open(os.path.join(dist_dir, "404.html"), "w", encoding="utf-8") as f:
         f.write(render_404_page())
 
@@ -878,6 +1125,7 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
     static_urls = [
         (f"{BASE_URL}/", lastmods["static"]),
         (f"{BASE_URL}/methodology", lastmods["static"]),
+        (f"{BASE_URL}/limitations", lastmods["static"]),
         (f"{BASE_URL}/states", lastmods["geo"]),
     ]
 

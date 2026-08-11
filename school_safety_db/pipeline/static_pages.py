@@ -415,12 +415,40 @@ def render_school_page(r: dict, city_slug: str | None = None) -> str:
 
     no_score_note = ""
     if not r["scoreable"]:
+        grade = r.get("transparency_grade")
+        expected = r.get("expected_incidents")
+        if grade in ("D", "E") and expected:
+            detail = (
+                f"Schools of this size and grade range typically report about "
+                f"{round(expected):,} incidents in a collection year; this one reported "
+                f"almost none. A record that thin can't support a safety score in either "
+                f"direction, so we don't publish one."
+            )
+        elif grade == "C":
+            detail = (
+                "This school reported almost nothing. At its size a genuine zero is common "
+                "enough that we won't call the record implausible — but it isn't evidence of "
+                "safety either, so there's no score."
+            )
+        else:
+            detail = (
+                "This school's record doesn't cover enough of the federal categories to "
+                "support a score."
+            )
+        # Fully-virtual schools have no campus, so a zero is genuine. NCES ships
+        # no virtual flag we can load (school_type has only four values), so
+        # this is a name match — but shipping a D/E on a cyber charter with no
+        # caveat is how "site accuses online school of hiding assaults" happens.
+        if "virtual_school" in (r.get("flags") or ""):
+            detail += (
+                " <em>This looks like a fully-virtual school. With no physical campus a "
+                "zero-incident report is expected, and this flag is very likely a false "
+                "positive — see <a href=\"/limitations\">limitations</a>.</em>"
+            )
         no_score_note = (
             f'<div style="background:#EEF1EF;border:1px dashed {COLORS["gray"]};border-radius:10px;'
             f'padding:14px 18px;margin-bottom:14px;font-size:13.5px;">'
-            f"<strong>Why no score?</strong> We never grade a non-reporter as \"safe.\" "
-            f"When a school reports far less than similar peers, we withhold the score "
-            f"and flag the data instead.</div>"
+            f"<strong>Why no score?</strong> {detail}</div>"
         )
 
     peers_section = _peers_section_html(r, city_slug)
@@ -512,12 +540,14 @@ def render_school_page(r: dict, city_slug: str | None = None) -> str:
     {breadcrumb_line}
 
     <footer style="font-size:12.5px;color:{COLORS['mutedSolid']};line-height:1.6;padding:6px 4px;">
-      <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a>.</strong> Scores weight serious, hard-to-hide incidents
+      <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a> ·
+      <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents
       (weapons, assaults, arrests, law-enforcement referrals) most heavily, normalize per 1,000 students, and shrink
-      small-school rates toward district averages. The transparency grade is separate: it measures reporting
-      completeness, and statistically implausible zero-reports get flagged, not rewarded. Sources: U.S. Dept. of
-      Education Civil Rights Data Collection, NCES Common Core of Data. Data reflects what schools reported and may
-      undercount actual incidents.
+      small-school rates toward the rate of similar-sized schools. The transparency grade is separate: it measures
+      whether a school's own reporting supports any claim about its safety, judged against ~1,500 schools of the
+      same size and grade range nationally. We publish no score at all for a record that doesn't. Sources: U.S. Dept.
+      of Education Civil Rights Data Collection (2021-22), NCES Common Core of Data. Data reflects what schools
+      reported and may undercount actual incidents.
     </footer>
   </div>
 </div>

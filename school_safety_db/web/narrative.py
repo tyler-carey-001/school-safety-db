@@ -38,13 +38,25 @@ def build_verdict(scores: dict | None, district_avg: float | None, state_avg: fl
         )
 
     if not scores.get("scoreable"):
-        flags = (scores.get("flags") or "").split(",")
-        if "insufficient_data" in flags:
+        grade = scores.get("transparency_grade")
+        expected = scores.get("expected_incidents")
+        # Describe the RECORD, never the school. "This school is hiding
+        # incidents" is a claim the data cannot support for any individual
+        # school and a liability to publish; "schools this size normally
+        # report N, this one reported almost none" is checkable. See
+        # pipeline/peers.py on evidentiary framing.
+        if grade in ("D", "E") and expected:
             return (
-                "This school's reported data doesn't hold up against similar "
-                "schools nearby — either very little was reported, or too few "
-                "categories came through to trust the pattern. That points to "
-                "non-reporting, not safety, so we don't publish a score."
+                f"Schools of this size and grade range typically report around "
+                f"{round(expected):,} incidents; this one reported almost none. "
+                "A record that thin can't support a safety score, so we don't "
+                "publish one."
+            )
+        if grade == "C":
+            return (
+                "This school reported almost nothing. At its size a genuine zero "
+                "is common enough that we won't call the record implausible — but "
+                "it isn't evidence of safety either, so there's no score."
             )
         return "Reporting here is incomplete enough that we don't publish a score."
 
@@ -58,9 +70,11 @@ def build_verdict(scores: dict | None, district_avg: float | None, state_avg: fl
 
     rel = _relative_word(rate, peer_rate)
     grade_clause = {
-        "A": "and this school reports across every data category — a strong sign the numbers reflect reality.",
-        "B": "reporting is mostly complete — one data category was skipped.",
-        "C": "reporting is partial, so treat this comparison as directional.",
-    }.get(grade, "reporting completeness for this school is limited.")
+        "A": "and this school reported across every federal category — the numbers have something behind them.",
+        "B": "and reporting is largely complete, with one or more categories missing.",
+        "C": "though this school reported almost nothing, so the comparison says little either way.",
+        "D": "though this school reported far less than others its size, so read the low count with caution.",
+        "E": "though this school reported almost nothing while schools its size typically report many times more.",
+    }.get(grade, "though reporting completeness for this school is limited.")
 
     return f"Serious incidents run {rel} the {peer_label} average, {grade_clause}"

@@ -340,6 +340,14 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
         "safety_score": scores["safety_score"] if scores else None,
         "transparency_grade": scores["transparency_grade"] if scores else None,
         "scoreable": bool(scores["scoreable"]) if scores else False,
+        # Needed to explain an ABSENT score, which ~42% of pages now do:
+        # "schools this size typically report about N; this one reported almost
+        # none." Both renderers read these off the report, so leaving them out
+        # silently degrades every D/E page to a generic message — and drops the
+        # virtual-school caveat that keeps a cyber charter from reading as an
+        # accusation.
+        "expected_incidents": scores["expected_incidents"] if scores else None,
+        "flags": scores["flags"] if scores else None,
         "mix": mix,
         "perK": per_k,
         "rows": rows,
@@ -662,6 +670,12 @@ class ReportCache:
             "safety_score": scores["safety_score"] if scores else None,
             "transparency_grade": scores["transparency_grade"] if scores else None,
             "scoreable": bool(scores["scoreable"]) if scores else False,
+            # Must match get_school_report field-for-field — this cache is what
+            # the static-page generator actually reads, so a field missing here
+            # (and not there) silently degrades all ~102K generated pages while
+            # the API looks fine. test_queries_cache.py enforces the equality.
+            "expected_incidents": scores["expected_incidents"] if scores else None,
+            "flags": scores["flags"] if scores else None,
             "mix": mix,
             "perK": per_k,
             "rows": rows,

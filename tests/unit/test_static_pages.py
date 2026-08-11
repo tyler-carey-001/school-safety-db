@@ -32,11 +32,10 @@ SHARED_SECTIONS = [
     "SCHOOL SAFETY REPORT",
     "SAFETY SCORE / 100",
     "INSUFFICIENT DATA",
+    # Only the heading, not the body: the explainer text now branches on the
+    # transparency grade in both renderers, so the shared invariant is that the
+    # section exists — the wording is asserted where it is generated.
     "Why no score?",
-    # No trailing quotes in this marker: the static template lives inside a
-    # Python f-string where the same copy is written `\"safe.\"`, so the raw
-    # source bytes differ from the JSX even though the rendered text matches.
-    "We never grade a non-reporter as",
     "Location",
     "What kind of incidents?",
     "Serious incidents per 1,000 students",

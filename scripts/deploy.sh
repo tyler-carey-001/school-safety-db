@@ -49,18 +49,30 @@ rsync -a "$DEV/frontend/dist/index.html" "$PROD/frontend/dist/index.html"
 log "4/6 Refresh prod install (picks up dependency changes, if any)"
 "$PY_PROD" -m pip install -q -e "$PROD" >/dev/null
 
-log "5/6 Regenerate static pages against prod DB (~7 min)"
-(cd "$PROD" \
-  && "$PY_PROD" -m school_safety_db generate-static-pages \
-  && "$PY_PROD" -m school_safety_db generate-geo-pages \
-  && "$PY_PROD" -m school_safety_db generate-sitemap)
-
-log "6/6 Restart API + health checks"
+# Restart BEFORE the long page regeneration, not after (reordered 2026-08-11).
+# Step 3 puts the new SPA bundle live the instant it lands — nginx serves it off
+# disk with no restart — while the API keeps running the old code until this
+# restart. Doing the ~7-minute regeneration in between left that mismatch open
+# the whole time, and a deploy killed during it stranded prod there: the new
+# frontend called an endpoint the running API didn't have and got nginx's SPA
+# HTML fallback back instead of JSON. Static page generation doesn't touch the
+# API process, so it is safe to do after. Window is now ~2s, not ~7min.
+log "5/6 Restart API + health checks"
 systemctl restart school-safety-db
 sleep 2
 systemctl is-active --quiet school-safety-db || { echo "SERVICE NOT ACTIVE"; exit 1; }
 curl -fsS -o /dev/null http://127.0.0.1:8001/api/stats
 curl -fsS -o /dev/null https://schoolsafetyindex.com/robots.txt
+
+# A JSON endpoint answering with HTML means the request fell through to nginx's
+# SPA fallback because the running API lacks that route — i.e. the restart above
+# didn't pick up the new code. Assert the content type, not just a 200.
+map_ct=$(curl -fsS -o /dev/null -w '%{content_type}' \
+  "http://127.0.0.1:8001/api/schools/search/map?q=Washoe+County")
+case "$map_ct" in
+  application/json*) ;;
+  *) echo "MAP ENDPOINT RETURNED $map_ct (expected JSON — stale API process?)"; exit 1 ;;
+esac
 
 # NOT `curl ... | grep -q ...`: grep -q exits the moment it matches, SIGPIPEs
 # curl mid-write (exit 23), and `set -o pipefail` then aborts this script one
@@ -75,5 +87,14 @@ grep -q "School safety by state" <<<"$states_html" || {
 # renders a truncated result list as if it were the complete set of matches.
 search_json=$(curl -fsS "http://127.0.0.1:8001/api/schools/search?q=Washoe+County&limit=25")
 grep -q '"total"' <<<"$search_json" || { echo "SEARCH MISSING total"; exit 1; }
+
+# Last, and safe to interrupt: these overwrite generated pages in place with
+# content the live site is already serving, so a killed run leaves prod
+# consistent — only some pages are staler than others.
+log "6/6 Regenerate static pages against prod DB (~1-7 min)"
+(cd "$PROD" \
+  && "$PY_PROD" -m school_safety_db generate-static-pages \
+  && "$PY_PROD" -m school_safety_db generate-geo-pages \
+  && "$PY_PROD" -m school_safety_db generate-sitemap)
 
 log "Deploy complete."

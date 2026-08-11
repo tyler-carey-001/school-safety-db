@@ -20,11 +20,25 @@ again (superseded by `scripts/deploy.sh`; kept only for history).
 - **Prod**: `/opt/school-safety-db` — conda env `school-safety-db`, systemd
   unit, nginx. Only `scripts/deploy.sh` should write here.
 - **Deploy**: `bash scripts/deploy.sh` (run as root from anywhere) — tests →
-  vite build → sync code+SPA to prod → regenerate all static pages against
-  prod DB → restart API → health checks. ~2-8 min end-to-end, site stays up.
-  A successful run ends with `Deploy complete.` — **treat its absence as a
+  vite build → sync code+SPA to prod → **restart API + health checks** →
+  regenerate all static pages against prod DB. ~2-8 min end-to-end, site stays
+  up. A successful run ends with `Deploy complete.` — **treat its absence as a
   failed deploy**, and don't judge it by exit code if you piped the script
   through `tee` (the pipeline reports `tee`'s status, not the script's).
+- **Restart comes before page regeneration, deliberately** (reordered
+  2026-08-11). The sync step puts the new SPA bundle live the moment it lands —
+  nginx serves it off disk, no restart involved — while the API keeps running
+  old code until the restart. With the ~7-minute regeneration in between, that
+  mismatch stayed open the whole time, and a deploy killed during it stranded
+  prod there: the new frontend called an endpoint the old API didn't have and
+  got nginx's SPA HTML fallback instead of JSON. Page generation doesn't touch
+  the API process, so it belongs last, where an interrupted run is harmless
+  (pages are overwritten in place with content already being served).
+- **A 200 from an `/api/` path is not proof the route exists** — unknown paths
+  fall through to the SPA fallback and return HTML with a 200. When checking a
+  new endpoint, assert the content type or parse the body; deploy.sh now
+  asserts `application/json` on `/api/schools/search/map` for exactly this
+  reason.
 - **Health checks must not pipe `curl` into `grep -q`** (fixed 2026-08-11).
   `grep -q` exits on first match, SIGPIPEs `curl` mid-write (exit 23), and
   `set -o pipefail` then aborts the script — so a completely successful deploy
@@ -193,10 +207,9 @@ scoring with nothing to divide by.
 `CircleMarker` (SVG, colored via `scoreColor()`) rather than Leaflet's
 default pin `Marker`, which deliberately avoids the well-known
 marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
-`SearchPage` (list/map toggle over the *currently loaded* result set — since
-search pages at 50 per request, the map plots only what's been loaded, not all
-`total` matches; "Show more" adds markers) and
-`SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
+`SearchPage` (list/map toggle; the map plots **all** matches via
+`/api/schools/search/map`, capped at 1,000 — see "Map view plots every match")
+and `SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
 version) is unreachable in production for any school that has a static page**,
 i.e. all of them: nginx's `try_files $uri $uri.html ...` serves
 `frontend/dist/schools/{id}.html` directly and the SPA never loads for that
@@ -302,9 +315,16 @@ the same inversion pitfall for the ZHVI affordability percentile.
 
 ### Web API (`school_safety_db/web/api.py`)
 
-- `GET /api/schools/search?q=&state=&limit=&offset=` — name/city/district/state
-  search. Returns `{results, total, limit, offset, has_more}` — **`total` is the
-  full match count ignoring the page**, see below for why that matters
+- `GET /api/schools/search?q=&state=&limit=&offset=&level=&sort=` —
+  name/city/district/state search. Returns `{results, total, limit, offset,
+  has_more}` — **`total` is the full match count ignoring the page**, see below
+  for why that matters. `level` is elementary/middle/high, `sort` is
+  relevance (default) / safest / least_safe / name; unknown values of either
+  degrade to unfiltered/relevance rather than 422ing, so a stale bookmarked
+  URL still returns results
+- `GET /api/schools/search/map?q=&state=&level=` — *all* matches with
+  coordinates for the map view, five fields per school instead of eleven.
+  Returns `{markers, total, plotted, truncated}`
 - `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
   mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
   `district_rank` for the district comparison shown on the static pages)
@@ -348,6 +368,45 @@ map would cycle. `static_pages` re-exports both names, so `seo_pages`'s
 Cost: search is ~65-95ms over 102K schools (two LIKE scans — one COUNT, one
 page). If that becomes a problem, FTS5 over `name || district_name || city` is
 the next step, not narrowing what gets matched.
+
+One `_search_where()` builds the WHERE for the list, the count **and** the map.
+Keep it that way — three hand-maintained copies is how a filter ends up applied
+to the list but not the map, leaving the two views quietly disagreeing.
+
+### Grade-level filter: "serves this level", not one bucket per school
+
+`SCHOOL_LEVELS` in `queries.py` matches schools that *serve* the level, so a
+K-12 appears under elementary, middle and high, and a 05-08 school appears
+under elementary because it genuinely teaches grade 5. Bucketing each school
+into exactly one level instead would hide every K-8 from both the elementary
+and the middle filter — the common case, not an edge case.
+
+Grade codes come from CCD as text (`PK`, `KG`, `01`..`13`, plus `AE`, `UG`,
+`M`, `N`). `_GRADE_ORD` maps PK/N below KG and casts the numerics; AE/UG/M fall
+through to NULL on purpose, so the ~1,950 schools with no meaningful grade span
+are excluded by a level filter rather than guessed into one.
+
+Sorting by safety puts unscored and non-scoreable schools last in **both**
+directions (`_UNSCORED_LAST`). "Least safe first" opening with a wall of
+schools that have no score would read as an accusation the data doesn't
+support — the same trust rule as never showing a score for `scoreable=0`.
+
+### Map view plots every match, not the current page
+
+The list is paged (50/request); the map is not. `SearchPage` fetches markers
+from `/api/schools/search/map` separately for that reason — reusing the list's
+rows plotted 50 pins under a header claiming hundreds of matches.
+
+`MAP_MARKER_CAP = 1000` covers the largest district in the data (Puerto Rico
+DOE, 853) and the largest city (Houston, 798) in full, so every realistic text
+search maps completely. Only a bare state browse exceeds it — CA alone is
+10,432 schools / ~1.2 MB. The UI reports `plotted` vs `total` and distinguishes
+the two reasons they differ (hit the cap, or no coordinates on file — ~1.8% of
+schools aren't geocoded), rather than silently dropping pins.
+
+`SchoolMap` uses Leaflet's **canvas** renderer (`preferCanvas`). The default
+SVG renderer creates a DOM node per marker and is visibly slow to pan/zoom at
+~850 markers, which is now a routine result size rather than an outlier.
 
 ### Scoring method (`pipeline/crdc_process.py`, vendored from the prototype)
 
@@ -427,7 +486,11 @@ python -m pytest tests/ -v
 - `tests/web/test_api.py` — FastAPI endpoint behavior, including that a
   non-scoreable school never returns a fabricated `safety_score`, and the
   search regression: a district search must report the true `total`, must page
-  without overlap, and must not bury the searched-for school behind the cap
+  without overlap, and must not bury the searched-for school behind the cap.
+  Also covers the level filter's "serves this level" semantics (a K-12 must
+  match all three levels, an ungraded school none), unscored schools sorting
+  last in both safety directions, and the map returning all matches while
+  reporting what it can't plot
 
 ## What's NOT Implemented Yet (by design — see the plan)
 

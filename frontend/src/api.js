@@ -32,6 +32,9 @@ export function getSchool(ncesId) {
   return getJSON(`/api/schools/${encodeURIComponent(ncesId)}`);
 }
 
+// Unused by the SPA since /rankings became pre-rendered (the API endpoint
+// itself stays — it is public and the static generator is not its only
+// consumer). Kept so a future client feature doesn't re-derive it.
 export function getRankings({ level = "city", state, order = "safest", limit = 50 } = {}) {
   const params = new URLSearchParams({ level, order, limit });
   if (state) params.set("state", state);

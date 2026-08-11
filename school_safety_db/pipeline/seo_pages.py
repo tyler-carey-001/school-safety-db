@@ -898,6 +898,149 @@ def render_limitations_page() -> str:
     return _page(title, description, "/limitations", body, extra_head=faq_ld)
 
 
+_LEVEL_LABEL = {"cities": "cities", "districts": "school districts", "states": "states"}
+_LEVEL_SINGULAR = {"cities": "city", "districts": "district", "states": "state"}
+
+
+def _geo_link(level: str, row: dict) -> str:
+    """Link a ranking row to the geo page it describes.
+
+    RankingsPage.jsx sent these to `/?q={name}&state={st}` — a search query,
+    not the page. That was the only destination available client-side before
+    the district tier existed; now every row has a real one.
+    """
+    st, name = row["state"], row["display_name"]
+    if level == "cities":
+        slug = _slug_for(st, row["geo_key"])
+        return (f'<a href="{city_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
+                f'{_e(pretty_city(name))}</a>') if slug else _e(pretty_city(name))
+    if level == "districts":
+        slug = _district_slug_for(st, row["geo_key"])
+        return (f'<a href="{district_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
+                f'{_e(pretty_district(name))}</a>') if slug else _e(pretty_district(name))
+    return (f'<a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">'
+            f'{_e(state_name(st))}</a>')
+
+
+def render_rankings_page(level, state, rows, year, states_with_rankings=None) -> str:
+    """A "safest {level}" leaderboard, nationally or within one state.
+
+    /rankings was linked from the nav of every generated page AND listed in the
+    sitemap while being SPA-only, so a crawler following it got a 1.4KB empty
+    shell carrying the homepage's title. PR-1 pulled it from the sitemap as a
+    stopgap; this gives it real content instead.
+
+    Every row links to the geo page it describes, which also makes these the
+    top of the crawl path into the city and district tiers.
+    """
+    label = _LEVEL_LABEL[level]
+    scope = state_name(state) if state else "the United States"
+    path = f"/rankings/{level}" + (f"/{state.lower()}" if state else "")
+    title = f"Safest {label.title()} in {scope} — School Safety Rankings | {SITE_NAME}"
+    description = (
+        f"Which {label} in {scope} have the safest schools? Ranked on federal incident data from "
+        f"the {year} Civil Rights Data Collection, with the number of schools in each that have "
+        f"reporting complete enough to score."
+    )
+
+    if not rows:
+        body_rows = (
+            f'<div class="note"><strong>Nothing ranked here yet.</strong> A '
+            f"{_LEVEL_SINGULAR[level]} is ranked only when at least 5 of its schools have data "
+            f"complete enough to score, and none in {_e(scope)} currently clear that bar. See "
+            f'<a href="/methodology">how we score</a>.</div>'
+        )
+    else:
+        show_state_col = (not state) and level != "states"
+        trs = "".join(
+            f'<tr><td style="color:{COLORS["mutedSolid"]};">{i}</td>'
+            f"<td>{_geo_link(level, r)}</td>"
+            + (f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(r["state"])}</td>'
+               if show_state_col else "")
+            + f'<td style="text-align:right;">{round(r["percentile_rank"])}</td>'
+            + f'<td style="text-align:right;color:{COLORS["mutedSolid"]};">'
+              f'{r["n_scoreable"]} of {r["n_schools"]}</td>'
+            + (f'<td style="text-align:right;">{_money(r["zhvi_latest"])}</td>'
+               if level == "cities" else "")
+            + "</tr>"
+            for i, r in enumerate(rows, 1)
+        )
+        state_th = "<th>STATE</th>" if show_state_col else ""
+        zhvi_th = '<th style="text-align:right;">HOME VALUE</th>' if level == "cities" else ""
+        body_rows = (
+            f'<table><thead><tr><th>#</th><th>{_LEVEL_SINGULAR[level].upper()}</th>{state_th}'
+            '<th style="text-align:right;">SAFETY PCTL</th>'
+            f'<th style="text-align:right;">SCHOOLS SCORED</th>{zhvi_th}</tr></thead>'
+            f"<tbody>{trs}</tbody></table>"
+        )
+
+    others = " · ".join(
+        f'<a href="/rankings/{lvl}{"/" + state.lower() if state else ""}">'
+        f"Safest {_LEVEL_LABEL[lvl]}</a>"
+        for lvl in ("cities", "districts", "states")
+        if lvl != level and not (state and lvl == "states")
+    )
+    by_state = ""
+    if not state and level != "states" and states_with_rankings:
+        links = " ".join(
+            f'<a href="/rankings/{level}/{st.lower()}" style="font-size:13px;'
+            f'text-decoration:none;display:inline-block;margin:0 12px 8px 0;">'
+            f"{_e(state_name(st))}</a>"
+            for st in states_with_rankings
+        )
+        by_state = f"<section><h2>By state</h2><div>{links}</div></section>"
+
+    in_scope = "" if not state else f" in {_e(scope)}"
+    body = f"""
+  <div class="crumbs"><a href="/">Home</a> › <a href="/rankings">Rankings</a> › Safest {_e(label)}{in_scope}</div>
+  <h1>Safest {_e(label)} in {_e(scope)}</h1>
+  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0 0 4px;">Ranked on reported serious-incident
+  rates from the {_e(year)} federal collection · higher percentile = safer</p>
+  <p style="font-size:13px;color:{COLORS['mutedSolid']};margin:0;">Only {_e(label)} with at least 5 schools whose
+  reporting we can verify appear here — see <a href="/methodology">how we score</a> and
+  <a href="/limitations">what this data can't tell you</a>.</p>
+  <section>
+    <h2>{len(rows):,} ranked {_e(label)}{in_scope}</h2>
+    {body_rows}
+  </section>
+  {by_state}
+  <section><h2>Other rankings</h2><p style="font-size:14px;margin:0;">{others}</p></section>
+"""
+    extra_head = _ld_script(breadcrumb_ld([
+        ("Home", f"{BASE_URL}/"),
+        ("Rankings", f"{BASE_URL}/rankings"),
+        (f"Safest {label}" + (f" in {scope}" if state else ""), f"{BASE_URL}{path}"),
+    ]))
+    return _page(title, description, path, body, extra_head=extra_head)
+
+
+def render_rankings_index(counts: dict, year: str) -> str:
+    """/rankings — the hub. Was SPA-only and content-free."""
+    cards = "".join(
+        f'<li><a href="/rankings/{lvl}"><strong>Safest {_LEVEL_LABEL[lvl]}</strong></a> — '
+        f"{counts.get(lvl, 0):,} ranked</li>"
+        for lvl in ("states", "districts", "cities")
+    )
+    body = f"""
+  <div class="crumbs"><a href="/">Home</a> › Rankings</div>
+  <h1>School safety rankings</h1>
+  <p style="font-size:14.5px;line-height:1.6;max-width:65ch;">Which places have the safest schools, ranked on
+  reported serious-incident rates from the {_e(year)} federal collection. A city, district or state appears only
+  when at least 5 of its schools have reporting complete enough to trust — see
+  <a href="/methodology">how we score</a>.</p>
+  <section>
+    <h2>Browse rankings</h2>
+    <ul style="font-size:15px;line-height:2;margin:0;padding-left:20px;">{cards}</ul>
+  </section>
+"""
+    return _page(
+        f"School Safety Rankings — Safest Cities, Districts & States | {SITE_NAME}",
+        "Rankings of the safest US cities, school districts and states by reported school "
+        "incident rates, built from federal Civil Rights Data Collection data.",
+        "/rankings", body,
+    )
+
+
 def render_404_page() -> str:
     """The target of nginx's `error_page 404`.
 
@@ -1239,6 +1382,41 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
 
     # nginx's error_page target. Written here so it can never be missing while
     # the config references it.
+    # ---- rankings pages ----
+    # Replaces the SPA-only /rankings route. The React RankingsPage is deleted
+    # in the same commit: nginx `try_files` serves rankings.html and the client
+    # route would silently never render — the exact trap CLAUDE.md documents
+    # for SchoolReportPage.jsx.
+    ranked: dict = {}
+    for lvl_key, lvl_db in (("cities", "city"), ("districts", "district"), ("states", "state")):
+        ranked[lvl_key] = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM geo_rankings WHERE level=? AND school_year=? AND rankable=1 "
+                "ORDER BY percentile_rank DESC",
+                (lvl_db, geo_year),
+            )
+        ]
+    os.makedirs(os.path.join(dist_dir, "rankings"), exist_ok=True)
+    rankings_written = 0
+    with open(os.path.join(dist_dir, "rankings.html"), "w", encoding="utf-8") as f:
+        f.write(render_rankings_index({k: len(v) for k, v in ranked.items()}, geo_year or ""))
+    rankings_written += 1
+    for lvl_key, rows in ranked.items():
+        states_present = sorted({r["state"] for r in rows})
+        with open(os.path.join(dist_dir, "rankings", f"{lvl_key}.html"), "w", encoding="utf-8") as f:
+            f.write(render_rankings_page(lvl_key, None, rows[:250], geo_year or "", states_present))
+        rankings_written += 1
+        if lvl_key == "states":
+            continue
+        os.makedirs(os.path.join(dist_dir, "rankings", lvl_key), exist_ok=True)
+        for st in state_page_keys(conn):
+            in_state = [r for r in rows if r["state"] == st]
+            with open(os.path.join(dist_dir, "rankings", lvl_key, f"{st.lower()}.html"),
+                      "w", encoding="utf-8") as f:
+                f.write(render_rankings_page(lvl_key, st, in_state, geo_year or ""))
+            rankings_written += 1
+
     with open(os.path.join(dist_dir, "limitations.html"), "w", encoding="utf-8") as f:
         f.write(render_limitations_page())
 
@@ -1254,6 +1432,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     return {
         "cities": cities_written,
         "districts": districts_written,
+        "rankings": rankings_written,
         "states": states_written,
         "home_injected": home_injected,
     }
@@ -1337,6 +1516,18 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         (f"{BASE_URL}/", lastmods["static"]),
         (f"{BASE_URL}/methodology", lastmods["static"]),
         (f"{BASE_URL}/limitations", lastmods["static"]),
+        # Back in the sitemap now that they are pre-rendered. PR-1 removed them
+        # because they were SPA-only shells.
+        (f"{BASE_URL}/rankings", lastmods["geo"]),
+        *(
+            (f"{BASE_URL}/rankings/{lvl}", lastmods["geo"])
+            for lvl in ("cities", "districts", "states")
+        ),
+        *(
+            (f"{BASE_URL}/rankings/{lvl}/{st.lower()}", lastmods["geo"])
+            for lvl in ("cities", "districts")
+            for st in state_page_keys(conn)
+        ),
         (f"{BASE_URL}/states", lastmods["geo"]),
     ]
 

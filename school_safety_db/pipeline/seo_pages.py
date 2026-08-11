@@ -33,7 +33,10 @@ from school_safety_db.pipeline.static_pages import (
     breadcrumb_ld,
     city_slug_map,
     city_url,
+    district_slug_map,
+    district_url,
     pretty_city,
+    pretty_district,
     score_chip,
     state_name,
     state_url,
@@ -133,6 +136,117 @@ def _school_table(rows: list, show_district: bool = False) -> str:
         '<th style="text-align:right;">GRADE</th></tr></thead>'
         f"<tbody>{''.join(trs)}</tbody></table>"
     )
+
+
+# -------------------------------------------------------- district pages ----
+
+def render_district_page(
+    state: str, lea_id: str, display: str, geo: dict | None,
+    schools: list, cities: list, year: str,
+) -> str:
+    """One page per school district.
+
+    The tier that was missing entirely: district names appeared as dead text on
+    state, city and school pages, so ~102K school pages dead-ended on the one
+    entity a parent most often searches for by name ("Washoe County schools").
+
+    Only ~2,400 of 18,539 districts clear the `rankable` gate under METHOD
+    1.0.0, so most of these pages have no percentile. They lead with a
+    reporting profile instead of a hole — which is both a better page and the
+    site's own thesis stated per-district, and it makes each one unique rather
+    than 16,000 near-identical stubs.
+    """
+    st_full = state_name(state)
+    n_schools = len(schools)
+    n_scoreable = sum(1 for s in schools if s["scoreable"])
+    n_silent = sum(1 for s in schools if (s["flags"] or "").find("silent_record") >= 0)
+
+    chips = [
+        f'<div class="chip"><b>{n_schools}</b><span>SCHOOLS</span></div>',
+        f'<div class="chip"><b>{n_scoreable}</b><span>WITH TRUSTED DATA</span></div>',
+    ]
+    rank_note = ""
+    desc_extra = ""
+    if geo and geo["rankable"]:
+        pct = round(geo["percentile_rank"])
+        chips.append(f'<div class="chip"><b>{pct}</b><span>DISTRICT SAFETY PERCENTILE</span></div>')
+        desc_extra = f" {display} ranks safer than {pct}% of ranked U.S. districts."
+    else:
+        # Lead with what IS known. A district where most schools reported
+        # nothing is a finding, not a missing value.
+        if n_silent:
+            lead = (
+                f"{n_silent} of its {n_schools} schools reported so little that we don't "
+                f"publish a safety score for them"
+            )
+        else:
+            lead = f"only {n_scoreable} of its {n_schools} schools have data we can score"
+        rank_note = (
+            f'<div class="note"><strong>Why no district ranking?</strong> {_e(display)} is not '
+            f"ranked because {lead}. We rank a district only when at least 5 of its schools have "
+            f"trustworthy data, so a couple of schools can't stand in for a district-wide "
+            f'pattern. Each school below still has its own full report, and the '
+            f'<a href="/methodology">transparency grade</a> column shows which records we believe.</div>'
+        )
+        desc_extra = f" {n_scoreable} of {n_schools} schools have data complete enough to score."
+
+    city_links = ""
+    if cities:
+        links = " · ".join(
+            f'<a href="{city_url(state, slug)}">{_e(pretty_city(name))}</a>'
+            for name, slug in cities[:40]
+        )
+        city_links = (
+            f'<section><h2>Cities in this district</h2>'
+            f'<p style="font-size:14px;line-height:1.9;margin:0;">{links}</p></section>'
+        )
+
+    title = f"{display} — School Safety Scores & Report Cards | {SITE_NAME}"
+    description = (
+        f"School safety in {display}, {st_full}: federal incident-data safety scores and "
+        f"transparency grades for {n_schools} schools.{desc_extra}"
+    )
+    path = district_url(state, _district_slug_for(state, lea_id))
+
+    body = f"""
+  <div class="crumbs"><a href="/states">All states</a> › <a href="{state_url(state)}">{_e(st_full)}</a> › {_e(display)}</div>
+  <h1>{_e(display)}</h1>
+  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0;">School district in {_e(st_full)} ·
+  Safety scores and transparency grades from federal incident data · {_e(year)} collection</p>
+  <div class="chips">{''.join(chips)}</div>
+  {rank_note}
+  <section>
+    <h2>All {n_schools} schools, safest first</h2>
+    {_school_table(schools)}
+  </section>
+  {city_links}
+"""
+    extra_head = _ld_script({
+        "@context": "https://schema.org",
+        "@type": "EducationalOrganization",
+        "name": display,
+        "url": f"{BASE_URL}{path}",
+        "address": {
+            "@type": "PostalAddress",
+            "addressRegion": state,
+            "addressCountry": "US",
+        },
+    }) + "\n" + _ld_script({
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": f"Schools in {display}",
+        "numberOfItems": n_schools,
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": s["name"],
+             "url": f"{BASE_URL}/schools/{s['nces_school_id']}"}
+            for i, s in enumerate(schools[:50], 1)
+        ],
+    }) + "\n" + _ld_script(breadcrumb_ld([
+        ("Home", f"{BASE_URL}/"),
+        (st_full, f"{BASE_URL}{state_url(state)}"),
+        (display, f"{BASE_URL}{path}"),
+    ]))
+    return _page(title, description, path, body, extra_head=extra_head)
 
 
 # ------------------------------------------------------------ city pages ----
@@ -250,6 +364,13 @@ def _slug_for(state: str, city_key: str) -> str:
     return _SLUGS.get((state, city_key), "")
 
 
+_DISTRICT_SLUGS: dict = {}
+
+
+def _district_slug_for(state: str, lea_id: str) -> str:
+    return _DISTRICT_SLUGS.get((state, lea_id), "")
+
+
 # ----------------------------------------------------------- state pages ----
 
 def render_state_page(state: str, geo: dict | None, cities: list, districts: list, all_cities: list, year: str) -> str:
@@ -284,7 +405,10 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
         for i, d in enumerate(rows, 1):
             out.append(
                 f'<tr><td style="color:{COLORS["mutedSolid"]};">{i}</td>'
-                f'<td style="font-weight:600;">{_e(d["display_name"])}</td>'
+                # Was plain text. district_url + the shared slug map make this
+                # the main inbound path to the district tier.
+                f'<td><a href="{district_url(state, _district_slug_for(state, d["geo_key"]))}" '
+                f'style="font-weight:600;text-decoration:none;">{_e(pretty_district(d["display_name"]))}</a></td>'
                 f'<td style="text-align:right;">{round(d["percentile_rank"])}</td>'
                 f'<td style="text-align:right;color:{COLORS["mutedSolid"]};">{d["n_scoreable"]} of {d["n_schools"]}</td></tr>'
             )
@@ -924,8 +1048,9 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     """Write cities/{st}/{slug}.html, states/{st}.html, states.html and
     methodology.html into the built frontend dist dir. nginx's
     `try_files $uri $uri.html` serves them at the extensionless URLs."""
-    global _SLUGS
+    global _SLUGS, _DISTRICT_SLUGS
     _SLUGS = city_slug_map(conn)
+    _DISTRICT_SLUGS = district_slug_map(conn)
 
     year = conn.execute("SELECT MAX(school_year) FROM scores").fetchone()[0]
     geo_year_row = conn.execute("SELECT MAX(school_year) FROM geo_rankings").fetchone()
@@ -978,6 +1103,59 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         with open(os.path.join(out_path, f"{slug}.html"), "w", encoding="utf-8") as f:
             f.write(html_doc)
         cities_written += 1
+
+    # ---- district pages ----
+    # One pass over all schools grouped in Python, not 18.5K per-district
+    # queries — same reasoning as the city pass above.
+    geo_district = {
+        (g["state"], g["geo_key"]): dict(g)
+        for g in conn.execute(
+            "SELECT * FROM geo_rankings WHERE level='district' AND school_year=?",
+            (geo_year,),
+        )
+    }
+    by_district: dict = {}
+    district_names: dict = {}
+    district_cities: dict = {}
+    for r in conn.execute(
+        """
+        SELECT s.nces_school_id, s.name, s.district_name, s.nces_lea_id, s.state, s.city,
+               s.grade_low, s.grade_high, sy.enrollment,
+               sc.safety_score, sc.transparency_grade, sc.scoreable, sc.flags
+        FROM schools s
+        LEFT JOIN school_years sy
+          ON sy.nces_school_id = s.nces_school_id AND sy.school_year = ?
+        LEFT JOIN scores sc
+          ON sc.nces_school_id = s.nces_school_id AND sc.school_year = ?
+        """,
+        (year, year),
+    ):
+        key = (r["state"], r["nces_lea_id"])
+        by_district.setdefault(key, []).append(dict(r))
+        district_names.setdefault(key, r["district_name"] or r["nces_lea_id"])
+        if r["city"]:
+            district_cities.setdefault(key, set()).add(r["city"].strip().upper())
+
+    districts_written = 0
+    for (st, lea), rows in by_district.items():
+        slug = _district_slug_for(st, lea)
+        if not slug:
+            continue
+        rows.sort(key=lambda s: (not s["scoreable"], -(s["safety_score"] or 0), s["name"] or ""))
+        cities_in = sorted(
+            (key, _SLUGS[(st, key)])
+            for key in district_cities.get((st, lea), set())
+            if (st, key) in _SLUGS
+        )
+        html_doc = render_district_page(
+            st, lea, pretty_district(district_names[(st, lea)]),
+            geo_district.get((st, lea)), rows, cities_in, year or "",
+        )
+        out_path = os.path.join(dist_dir, "districts", st.lower())
+        os.makedirs(out_path, exist_ok=True)
+        with open(os.path.join(out_path, f"{slug}.html"), "w", encoding="utf-8") as f:
+            f.write(html_doc)
+        districts_written += 1
 
     # ---- state pages ----
     # Ranked states drive the /states index (it's a leaderboard), but the set of
@@ -1049,6 +1227,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
 
     return {
         "cities": cities_written,
+        "districts": districts_written,
         "states": states_written,
         "home_injected": home_injected,
     }
@@ -1113,6 +1292,12 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         (f"{BASE_URL}{city_url(st, slug)}", lastmods["geo"])
         for (st, _key), slug in sorted(slugs.items(), key=lambda kv: (kv[0][0], kv[1]))
     ]
+    district_urls = [
+        (f"{BASE_URL}{district_url(st, slug)}", lastmods["geo"])
+        for (st, _lea), slug in sorted(
+            district_slug_map(conn).items(), key=lambda kv: (kv[0][0], kv[1])
+        )
+    ]
     # Same source of truth as the page generator, or the two disagree and we
     # submit URLs that were never written (AS/BI/GU/MP/VI served blank pages).
     state_urls = [
@@ -1129,7 +1314,7 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         (f"{BASE_URL}/states", lastmods["geo"]),
     ]
 
-    all_urls = static_urls + state_urls + city_urls + school_urls
+    all_urls = static_urls + state_urls + city_urls + district_urls + school_urls
     shards = [all_urls[i : i + SHARD_SIZE] for i in range(0, len(all_urls), SHARD_SIZE)]
 
     lastmod = max(lastmods.values())

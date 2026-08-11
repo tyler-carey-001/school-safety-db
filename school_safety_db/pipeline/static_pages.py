@@ -119,8 +119,87 @@ def city_slug_map(conn) -> dict:
     return mapping
 
 
+def pretty_district(name: str) -> str:
+    """Same ALL-CAPS normalization as `pretty_city`.
+
+    District names arrive as inconsistently cased as city names ("Madison City"
+    next to "PUERTO RICO DEPARTMENT OF EDUCATION") and nothing was normalizing
+    them, because until district pages existed they only ever appeared as
+    plain text in a table cell.
+    """
+    if name and name.isupper():
+        return name.title()
+    return name or ""
+
+
+def district_slug_map(conn) -> dict:
+    """Deterministic {(state, nces_lea_id): url_slug} for every district with
+    at least one school.
+
+    Keyed on the LEA ID, not the name: unlike cities, districts have a real
+    normalized identifier, so grouping is exact. The slug still comes from the
+    name (a URL of /districts/nv/3200480 helps nobody), which reintroduces the
+    collision problem — 57 same-state name groups covering 127 districts, e.g.
+    Ohio's wall of "*-local" districts. Those get -2/-3 suffixes in sorted
+    order so the mapping is stable across runs.
+
+    Same contract as `city_slug_map`: this must be the single source of slugs
+    for BOTH generating district pages and linking to them from school, city
+    and state pages.
+    """
+    rows = conn.execute(
+        """
+        SELECT DISTINCT state, nces_lea_id,
+               UPPER(TRIM(COALESCE(district_name, ''))) AS name_key
+        FROM schools
+        WHERE nces_lea_id IS NOT NULL AND TRIM(nces_lea_id) != ''
+        ORDER BY state, name_key, nces_lea_id
+        """
+    ).fetchall()
+    entries = [
+        (r["state"], r["nces_lea_id"], slugify(r["name_key"]) or f"district-{r['nces_lea_id']}")
+        for r in rows
+    ]
+
+    # Two passes, because districts are commonly named with a trailing number
+    # ("Fremont Re-1", "Fremont Re-2"). A single pass that appends -2 to the
+    # second "Fremont Re" would hand it the slug that genuinely belongs to
+    # "Fremont Re-2". So every district whose base slug is unique claims it
+    # first, and only then do contested ones take suffixes, skipping anything
+    # already owned: a real name always beats a synthesized suffix.
+    # Cities never hit this, which is why city_slug_map is a simple counter.
+    seen: set = set()
+    contested: set = set()
+    for st, _lea, base in entries:
+        if (st, base) in seen:
+            contested.add((st, base))
+        seen.add((st, base))
+
+    mapping: dict = {}
+    taken: set = set()
+    for st, lea, base in entries:
+        if (st, base) not in contested:
+            mapping[(st, lea)] = base
+            taken.add((st, base))
+
+    for st, lea, base in entries:
+        if (st, lea) in mapping:
+            continue
+        slug, n = base, 1
+        while (st, slug) in taken:
+            n += 1
+            slug = f"{base}-{n}"
+        mapping[(st, lea)] = slug
+        taken.add((st, slug))
+    return mapping
+
+
 def city_url(state: str, slug: str) -> str:
     return f"/cities/{state.lower()}/{slug}"
+
+
+def district_url(state: str, slug: str) -> str:
+    return f"/districts/{state.lower()}/{slug}"
 
 
 def state_url(state: str) -> str:
@@ -287,7 +366,7 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
     </section>"""
 
 
-def render_school_page(r: dict, city_slug: str | None = None) -> str:
+def render_school_page(r: dict, city_slug: str | None = None, district_slug: str | None = None) -> str:
     """r is the exact dict shape returned by queries.get_school_report().
     city_slug (from city_slug_map) enables the link to this school's city
     page; None (e.g. API-only callers, tests) simply omits it."""
@@ -297,7 +376,15 @@ def render_school_page(r: dict, city_slug: str | None = None) -> str:
     color = _score_color(r["safety_score"], r["scoreable"])
     loc_bits = []
     if r["district_name"]:
-        loc_bits.append(_e(r["district_name"]))
+        # Was dead text on all ~102K school pages — the district is the entity
+        # parents most often search by name, and every school has exactly one.
+        if district_slug:
+            loc_bits.append(
+                f'<a href="{district_url(r["state"], district_slug)}">'
+                f'{_e(pretty_district(r["district_name"]))}</a>'
+            )
+        else:
+            loc_bits.append(_e(pretty_district(r["district_name"])))
     if r["grade_low"] and r["grade_high"]:
         loc_bits.append(f"Grades {_e(r['grade_low'])}–{_e(r['grade_high'])}")
     if r["enrollment"]:
@@ -573,6 +660,10 @@ def generate_all_school_pages(conn, out_dir: str, progress_every: int = 10_000) 
     cache = queries.ReportCache(conn)
     ids = cache.school_ids()
     slugs = city_slug_map(conn)
+    dslugs = district_slug_map(conn)
+    lea_by_school = {
+        r[0]: r[1] for r in conn.execute("SELECT nces_school_id, nces_lea_id FROM schools")
+    }
 
     written = 0
     for i, nces_id in enumerate(ids, 1):
@@ -581,8 +672,10 @@ def generate_all_school_pages(conn, out_dir: str, progress_every: int = 10_000) 
             continue
         city_key = (report["city"] or "").strip().upper()
         city_slug = slugs.get((report["state"], city_key)) if city_key else None
+        lea = lea_by_school.get(nces_id)
+        district_slug = dslugs.get((report["state"], lea)) if lea else None
         with open(os.path.join(out_dir, f"{nces_id}.html"), "w", encoding="utf-8") as f:
-            f.write(render_school_page(report, city_slug=city_slug))
+            f.write(render_school_page(report, city_slug=city_slug, district_slug=district_slug))
         written += 1
         if progress_every and i % progress_every == 0:
             print(f"  {i:,}/{len(ids):,} pages…")

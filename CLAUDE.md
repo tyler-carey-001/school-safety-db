@@ -21,7 +21,15 @@ again (superseded by `scripts/deploy.sh`; kept only for history).
   unit, nginx. Only `scripts/deploy.sh` should write here.
 - **Deploy**: `bash scripts/deploy.sh` (run as root from anywhere) — tests →
   vite build → sync code+SPA to prod → regenerate all static pages against
-  prod DB → restart API → health checks. ~8 min end-to-end, site stays up.
+  prod DB → restart API → health checks. ~2-8 min end-to-end, site stays up.
+  A successful run ends with `Deploy complete.` — **treat its absence as a
+  failed deploy**, and don't judge it by exit code if you piped the script
+  through `tee` (the pipeline reports `tee`'s status, not the script's).
+- **Health checks must not pipe `curl` into `grep -q`** (fixed 2026-08-11).
+  `grep -q` exits on first match, SIGPIPEs `curl` mid-write (exit 23), and
+  `set -o pipefail` then aborts the script — so a completely successful deploy
+  reported failure, nondeterministically (4 runs in 5). Capture into a variable
+  first, then `grep -q <<<"$var"`, so each command's status is judged alone.
 - **Node**: v18 via apt on the VPS (vite 5.4 supports it). Peak build RSS
   ~333 MB — fine on this 1.9 GB box.
 - **Push after every session**: `git push` — GitHub is the offsite copy; the
@@ -185,7 +193,9 @@ scoring with nothing to divide by.
 `CircleMarker` (SVG, colored via `scoreColor()`) rather than Leaflet's
 default pin `Marker`, which deliberately avoids the well-known
 marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
-`SearchPage` (list/map toggle over the current result set) and
+`SearchPage` (list/map toggle over the *currently loaded* result set — since
+search pages at 50 per request, the map plots only what's been loaded, not all
+`total` matches; "Show more" adds markers) and
 `SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
 version) is unreachable in production for any school that has a static page**,
 i.e. all of them: nginx's `try_files $uri $uri.html ...` serves
@@ -292,12 +302,52 @@ the same inversion pitfall for the ZHVI affordability percentile.
 
 ### Web API (`school_safety_db/web/api.py`)
 
-- `GET /api/schools/search?q=&state=&limit=` — name/city/district search
+- `GET /api/schools/search?q=&state=&limit=&offset=` — name/city/district/state
+  search. Returns `{results, total, limit, offset, has_more}` — **`total` is the
+  full match count ignoring the page**, see below for why that matters
 - `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
   mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
   `district_rank` for the district comparison shown on the static pages)
 - `GET /api/schools/{nces_school_id}/trend` — score history for that school
 - `GET /api/stats` — DB summary counts
+
+### Search: a truncated list must never look like a complete one
+
+Fixed 2026-08-11 after a real school (`320048000367` SILVER LAKE ELEMENTARY,
+Washoe County SD, Reno NV) appeared to be missing from the site. It wasn't —
+it was fully scored with a working static page. Three compounding defects in
+`queries.search_schools`, all worth not reintroducing:
+
+1. **The page cap was invisible.** The endpoint returned a bare list, so 25 of
+   119 Washoe County matches was indistinguishable from "there are only 25."
+   Combined with #2, the school you wanted was simply unreachable and the site
+   read as "not in the database." Any paged endpoint added later must return a
+   `total` for the same reason.
+2. **Ordering was alphabetical, applied before the LIMIT** — so relevance played
+   no part in what survived truncation, and a district-name query degenerated
+   into "the first 25 schools alphabetically." Now ranked (exact name → name
+   prefix → name substring → all terms in name → district/city match) *before*
+   LIMIT, tie-broken on `(name, nces_school_id)` so pages never overlap.
+3. **The whole query was one substring matched against each column separately**,
+   so any name+city or name+state phrasing matched nothing: `silver lake
+   elementary reno` returned zero rows. Now tokenized — each term must match
+   *something* (OR across columns), terms ANDed together.
+
+State names and codes resolve as terms (`nevada`, `nv`), including multi-word
+ones (`new mexico`, `district of columbia`) via greedy adjacent-token joining
+in `_search_terms`. A token that is both a real word and a state code (`in`,
+`or`, `la`) can only widen a result set, never drop a school — the state
+condition is OR'd into that term's column conditions, never AND'd.
+
+`STATE_NAMES`/`state_name` live in `school_safety_db/states.py`, **not** in
+`pipeline/static_pages.py` where they started: `static_pages` imports
+`web.queries`, so `web.queries` importing `static_pages` for the search state
+map would cycle. `static_pages` re-exports both names, so `seo_pages`'s
+`from ...static_pages import state_name` still works.
+
+Cost: search is ~65-95ms over 102K schools (two LIKE scans — one COUNT, one
+page). If that becomes a problem, FTS5 over `name || district_name || city` is
+the next step, not narrowing what gets matched.
 
 ### Scoring method (`pipeline/crdc_process.py`, vendored from the prototype)
 
@@ -372,8 +422,12 @@ python -m pytest tests/ -v
 - `tests/unit/test_static_pages.py` — React/static section parity (rule #10)
 - `tests/unit/test_loader.py` — CSV -> SQLite upsert correctness, orphan
   school ID skipping
+- `tests/unit/test_search_terms.py` — query tokenizing and state-name/code
+  resolution, including multi-word state names
 - `tests/web/test_api.py` — FastAPI endpoint behavior, including that a
-  non-scoreable school never returns a fabricated `safety_score`
+  non-scoreable school never returns a fabricated `safety_score`, and the
+  search regression: a district search must report the true `total`, must page
+  without overlap, and must not bury the searched-for school behind the cap
 
 ## What's NOT Implemented Yet (by design — see the plan)
 

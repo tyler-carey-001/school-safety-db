@@ -56,8 +56,10 @@ parents, without penalizing schools that report diligently. Two decisions
 drive everything: (1) severity mix (serious/hard-to-hide incidents vs. minor
 ones) matters more than raw incident counts, and (2) a school that reports
 suspiciously little compared to its peers gets flagged as a likely
-non-reporter, not scored as "safe." See `sql/schema.sqlite.sql` and
-`school_safety_db/pipeline/crdc_process.py` for the actual logic.
+non-reporter, not scored as "safe." See `sql/schema.sqlite.sql`,
+`school_safety_db/pipeline/scoring.py` and `pipeline/peers.py` for the actual
+logic. (`crdc_process.py` is a pure CSV parser as of METHOD_VERSION 1.0.0 — its
+scorer was deleted, not refactored; see below.)
 
 Historical prototype (mock data, Postgres schema, first-draft scoring script)
 lives at `<prototype-files>/` — read for context, don't edit.
@@ -74,8 +76,12 @@ This project is the real, buildable version of those ideas.
 - **`incidents`** — one row per (school, year, source, category) count, with
   `count_status` distinguishing a real zero from suppressed/missing data.
 - **`scores`** — batch-computed output the API reads from: `safety_score`
-  (0-100), `transparency_grade` (A-F), `scoreable` (false = display
-  "insufficient data", never a score), `flags`.
+  (0-100), `transparency_grade` (A-F, **all six reachable** as of METHOD_VERSION
+  1.0.0), `scoreable` (false = display "insufficient data", never a score),
+  `flags`, plus the peer-comparison inputs behind the grade
+  (`peer_reference_rate`, `expected_incidents`, `reported_ratio`,
+  `categories_reported`, `peer_cohort`). Pre-1.0.0 rows are kept in
+  `scores_archive` as the rollback and grade-diff source.
 - **`id_crosswalk`** — maps each source's native school ID to `nces_school_id`.
   Trivial for CRDC (its COMBOKEY already *is* the NCES ID); becomes load-bearing
   once a state scraper with genuinely different IDs is added.
@@ -245,6 +251,63 @@ tools, not static file listings). No API key involved for either. Zillow's
 ZHVI, by contrast, has a stable direct-download CSV URL (see
 `pipeline/zhvi.py`) — `download-zhvi` needs no manual step.
 
+## Scoring method 1.0.0 — the peer cohort
+
+`pipeline/peers.py` holds it. Each school is compared to the ~1,500 schools
+nearest it in enrollment that teach the same grade levels, **nationally**;
+within that group, only schools that reported *something* count, and the bar is
+the **25th percentile** of their incident rate — a low-reporting peer, not a
+typical one. `expected = bar x enrollment / 1000`. Reporting under a quarter of
+that caps the grade at C; 3+ incidents short is D, 10+ short is E.
+
+Things that will look wrong later and are deliberate:
+
+- **The cohort is not conditioned on state.** Share of schools reporting
+  nothing: GA 13.1%, NC 13.3%, NY 48.3%, TX 56.6%, ME 71.8%, PR 96.2%. A
+  state-relative baseline declares Puerto Rico's 96% silence normal *for Puerto
+  Rico* and restores every A. A state effect here is a reporting effect.
+- **Framed as evidentiary strength, not accusation.** "Is this school lying?"
+  is unprovable per-school and a liability to publish; "does this record
+  support a claim of safety?" is provable. So a silent record can never be an
+  A, but a small school is never accused — at small enrollments a genuine zero
+  is common.
+- **Schools whose `grade_high` doesn't resolve (UG/AE/M/NULL) get no peer group
+  and therefore no D/E.** An earlier draft pooled them into one `other` cohort,
+  which produced a flat 34/1,000 reference rate and handed a D to twelve
+  90-150-student adult transition and vocational programs.
+- **A silent record is capped at C even when the test can't run.** Without
+  that, ~2,400 untestable schools kept an A on a technicality.
+- **`school_level()` here is single-bucket and deliberately unlike
+  `queries.SCHOOL_LEVELS`**, which is multi-membership ("serves this level")
+  for the search filter. A school needs exactly one comparison cohort. Do not
+  merge them.
+- **`scoreable` requires grade A or B.** A silent record has w≈0 and would
+  otherwise rank among the safest schools in the country. Cost: ~42% of schools
+  show no score. Admitting C would put 23,861 schools that reported nothing
+  back in the top decile — the original defect in a new letter.
+- **`safety_score` ranks within the scoreable pool only.** v0.2.0 ranked all
+  95,254 then NULLed the unscoreable, leaving ~17% tied at w=0 and a ceiling of
+  91.4 instead of 100.
+- **Determinism**: `peer_reference_rates` sorts by `(enrollment, school_id)`,
+  never enrollment alone. Ties are common, pages regenerate every deploy, and a
+  grade that flips between deploys reads as churn.
+
+Thresholds were fit on 2021-22 and are **published verbatim on /methodology** —
+change one here and that page becomes a lie. `scores` stores
+`peer_reference_rate`/`expected_incidents`/`reported_ratio` per row so a future
+year is diffable rather than silently re-baselined.
+
+Hard guards, all of which must return 0 before any recompute is deployed:
+no school under 150 students graded D or E; no E under 300; no scoreable
+grade-A school with zero incidents; no scoreable school flagged
+`silent_record`.
+
+Known-unfixed and stated publicly on `/limitations`: the bar is built from
+self-reported data, so it is biased low and **under-flags on purpose**; and
+fully-virtual schools have no campus, so a zero is genuine — NCES ships no
+virtual flag (`school_type` has only four values), so they are matched by name
+and D/E pages carry an explicit caveat.
+
 ## Crawlability: static HTML per school, not just the SPA
 
 The frontend is a client-rendered React SPA — a crawler/fetcher that doesn't
@@ -299,6 +362,32 @@ additive). `rankings.py` always aggregates the raw `serious_per_1k` rate,
 then computes a fresh percentile within each level's own pool. See the
 module docstring in `pipeline/rankings.py` for the full rationale, including
 the same inversion pitfall for the ZHVI affordability percentile.
+
+## Page tiers (what is pre-rendered vs SPA)
+
+| URL | Pages | Source |
+|---|---|---|
+| `/` | 1 | SPA shell with **prerendered content injected into `#root`** |
+| `/schools/{id}` | 102,067 | `pipeline/static_pages.py` |
+| `/cities/{st}/{slug}` | 18,771 | `pipeline/seo_pages.py` |
+| `/districts/{st}/{slug}` | 18,539 | `pipeline/seo_pages.py` |
+| `/states/{st}`, `/states` | 57 + 1 | `pipeline/seo_pages.py` |
+| `/rankings`, `/rankings/{level}[/{st}]` | 118 | `pipeline/seo_pages.py` |
+| `/methodology`, `/limitations`, `/404` | 3 | `pipeline/seo_pages.py` |
+| `/guide/affordable-safe-schools` | — | **SPA-only** |
+
+**Only `/` and `/guide/*` are client-rendered.** `App.jsx` has no `/rankings`
+route on purpose — `RankingsPage.jsx` was deleted when the tier was
+pre-rendered, because nginx `try_files $uri $uri.html` serves the static file
+and a client route would be dead code that never renders in production. That is
+the same failure as the school-page map bug (see "Crawlability"), so the rule
+is: **when a route becomes pre-rendered, delete its React route in the same
+commit.**
+
+The nginx `@spa` allowlist must track this. It lists only routes that legitimately
+fall through to the shell (`schools`, `guide`). A pre-rendered route left in that
+list means an unknown child path (`/rankings/xyz`) serves a shell with no route to
+render it — a 200 with a blank body, i.e. the soft-404 the split was built to kill.
 
 ## Architecture
 
@@ -469,11 +558,13 @@ python -m pytest tests/ -v
 
 - `tests/unit/test_crdc_process.py` — column matching, reserve-code cleaning,
   and the non-reporter transparency-grade behavior (the core trust feature)
-- `tests/unit/test_scoring.py` — DB-scorer/legacy-scorer parity, plus two
-  tests that deliberately **lock in known v0.2.0 defects** so the v2 fix is
-  provably a fix: a silent single-school (charter) district scoring as the
-  safest school in the pool, and a missing module scoring as a zero. When
-  METHOD_VERSION 1.0.0 lands, invert those two rather than deleting them.
+- `tests/unit/test_scoring.py` — the two v0.2.0 defect locks, now **inverted**
+  as CLAUDE.md required: fixtures byte-identical, assertions flipped, so the
+  diff is the evidence the defects are fixed rather than a claim. Their peer
+  rate is injected via `compute_scores(..., peer_rates=)` because a 3-school
+  fixture cannot fill a 1,500-school rolling window. The legacy-parity test was
+  deleted with `crdc_process.compute_scores`; a comment marks where it was and
+  which commit last held v0.2.0.
 - `tests/unit/test_migrations.py` — version ordering, no-replay against a
   pre-migrations DB, rollback on failure, and schema-file drift detection
 - `tests/unit/test_queries_cache.py` — `ReportCache` must return byte-identical
@@ -483,6 +574,16 @@ python -m pytest tests/ -v
   school ID skipping
 - `tests/unit/test_search_terms.py` — query tokenizing and state-name/code
   resolution, including multi-word state names
+- `tests/unit/test_peers.py` — the 1.0.0 cohort: every letter reachable (the
+  v0.2.0 failure was structural, not a wrong threshold), no small school
+  accused, silent peers excluded from the bar, determinism under row shuffle,
+  and anti-gaming (reporting 1 against an expectation of 40 grades the same as
+  reporting 0, because the cutoffs are public)
+- `tests/unit/test_indexing.py` — the noindex predicate exists in Python and
+  SQL; a test asserts they agree row-for-row, since disagreement means a page
+  is noindexed while still in the sitemap
+- `tests/unit/test_district_slugs.py` — uniqueness, per-state scoping,
+  stability across runs, and the trailing-number case ("Fremont Re-2")
 - `tests/web/test_api.py` — FastAPI endpoint behavior, including that a
   non-scoreable school never returns a fabricated `safety_score`, and the
   search regression: a district search must report the true `total`, must page
@@ -511,12 +612,23 @@ python -m pytest tests/ -v
 ## Known scoring limitation: virtual/online schools
 
 Fully-virtual schools (e.g. "TEXAS VIRTUAL ACADEMY AT HALLSVILLE",
-`482217012918`) report zero or near-zero incidents in every category — which
-is genuine (no physical campus means no fights/weapons/etc.), not evasive
-non-reporting. The zero-outlier transparency check in `crdc_process.py`
-can't currently distinguish "large school suspiciously reporting nothing"
-from "large virtual school genuinely has nothing to report," so virtual
-schools get flagged `transparency_grade='F'` / `scoreable=False` alongside
-real suspected non-reporters. A future fix would exclude/flag schools by
-`schools.school_type` (CCD's `SCH_TYPE_TEXT`, which does distinguish virtual
-schools) before running the zero-outlier check — not done in V1.
+`482217012918` — 14,229 students, expected ~161 incidents, reported none)
+report zero or near-zero incidents in every category, which is genuine (no
+physical campus means no fights/weapons), not evasive non-reporting. They are
+the largest E-graded schools on the site, so this is the most visible way the
+method is wrong.
+
+**Correction (2026-08-11):** this section used to say the fix was to key on
+`schools.school_type` (CCD's `SCH_TYPE_TEXT`) "which does distinguish virtual
+schools." **It does not.** The loaded column has exactly four values — Regular
+School (92,719), Alternative School (5,769), Special Education School (1,968),
+Career and Technical School (1,611). There is no virtual flag in the data we
+load, so that fix is unavailable without adding a column in `pipeline/ccd.py`.
+
+Interim handling in `pipeline/peers.py`: name-matched virtual schools are
+excluded from the peer **baseline**, so their genuine zeros don't drag the
+cohort's bar down — but they are still graded, still land in E at scale, and
+their pages carry an explicit caveat saying the flag is very likely a false
+positive. Do not remove that caveat: "site accuses online school of hiding
+assaults" is the headline it exists to prevent. The real fix is a follow-up
+ticket against `pipeline/ccd.py` to load a virtual indicator.

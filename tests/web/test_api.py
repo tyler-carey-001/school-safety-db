@@ -54,6 +54,86 @@ def test_search_and_get_school(api_client):
     assert body["name"] == "Lakeview High"
 
 
+def _seed_washoe_district(get_conn, n_filler=40):
+    """A district large enough that alphabetical order + a page cap hides the
+    school you searched for — the bug this guards against: searching the
+    district name returned only the first N schools alphabetically, and
+    SILVER LAKE ELEMENTARY (late in the alphabet) looked like it didn't exist.
+    """
+    conn = get_conn()
+    rows = [{
+        "nces_school_id": "320048000367", "nces_lea_id": "3200480",
+        "name": "SILVER LAKE ELEMENTARY", "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
+        "state": "NV", "city": "RENO", "address": None, "zip": None,
+        "latitude": None, "longitude": None, "grade_low": "PK", "grade_high": "05",
+        "school_type": "Regular", "is_charter": False, "is_magnet": False,
+    }]
+    # Filler names all sort before "SILVER LAKE ELEMENTARY".
+    for i in range(n_filler):
+        rows.append({
+            "nces_school_id": f"3200480{i:05d}", "nces_lea_id": "3200480",
+            "name": f"ACADEMY {i:03d}", "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
+            "state": "NV", "city": "RENO", "address": None, "zip": None,
+            "latitude": None, "longitude": None, "grade_low": "KG", "grade_high": "05",
+            "school_type": "Regular", "is_charter": False, "is_magnet": False,
+        })
+    ccd.upsert_schools(conn, rows)
+    conn.commit()
+    conn.close()
+    return len(rows)
+
+
+def test_district_search_reports_total_and_paginates(api_client):
+    client, get_conn = api_client
+    n = _seed_washoe_district(get_conn)
+
+    resp = client.get("/api/schools/search", params={"q": "Washoe County", "limit": 25})
+    body = resp.json()
+
+    # The count must reflect every match, not just the page — otherwise the UI
+    # renders a truncated list as if it were complete.
+    assert body["total"] == n
+    assert len(body["results"]) == 25
+    assert body["has_more"] is True
+
+    page2 = client.get(
+        "/api/schools/search", params={"q": "Washoe County", "limit": 25, "offset": 25}
+    ).json()
+    ids = [r["nces_school_id"] for r in body["results"] + page2["results"]]
+    assert len(ids) == len(set(ids)), "pages must not overlap"
+    assert "320048000367" in ids, "target school must be reachable by paging"
+
+
+def test_search_finds_school_by_name_and_city_tokens(api_client):
+    client, get_conn = api_client
+    _seed_washoe_district(get_conn)
+
+    # No single column contains this whole string — the old single-LIKE
+    # search returned zero results for it.
+    for q in ["silver lake elementary reno", "Silver Lake Elementary, Reno",
+              "silver lake elementary nevada", "reno silver lake"]:
+        results = client.get("/api/schools/search", params={"q": q}).json()["results"]
+        assert [r["nces_school_id"] for r in results][:1] == ["320048000367"], q
+
+
+def test_search_ranks_name_match_above_district_match(api_client):
+    client, get_conn = api_client
+    _seed_washoe_district(get_conn)
+
+    body = client.get("/api/schools/search", params={"q": "Silver Lake Elementary"}).json()
+    assert body["results"][0]["nces_school_id"] == "320048000367"
+
+
+def test_search_state_filter_still_applies(api_client):
+    client, get_conn = api_client
+    _seed_washoe_district(get_conn)
+    _seed_one_school(get_conn)  # Lakeview High, FL
+
+    body = client.get("/api/schools/search", params={"q": "Lakeview", "state": "NV"}).json()
+    assert body["results"] == []
+    assert body["total"] == 0
+
+
 def _seed_geo_rankings(get_conn):
     conn = get_conn()
     rows = [

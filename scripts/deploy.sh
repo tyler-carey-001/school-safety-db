@@ -61,6 +61,19 @@ sleep 2
 systemctl is-active --quiet school-safety-db || { echo "SERVICE NOT ACTIVE"; exit 1; }
 curl -fsS -o /dev/null http://127.0.0.1:8001/api/stats
 curl -fsS -o /dev/null https://schoolsafetyindex.com/robots.txt
-curl -fsS https://schoolsafetyindex.com/states | grep -q "School safety by state"
+
+# NOT `curl ... | grep -q ...`: grep -q exits the moment it matches, SIGPIPEs
+# curl mid-write (exit 23), and `set -o pipefail` then aborts this script one
+# line short of "Deploy complete." — a *successful* deploy reporting failure.
+# Capture first, match second, so each command's status is judged on its own.
+states_html=$(curl -fsS https://schoolsafetyindex.com/states)
+grep -q "School safety by state" <<<"$states_html" || {
+  echo "STATES PAGE MISSING EXPECTED CONTENT"; exit 1;
+}
+
+# Search must return a total alongside its page — without it the UI silently
+# renders a truncated result list as if it were the complete set of matches.
+search_json=$(curl -fsS "http://127.0.0.1:8001/api/schools/search?q=Washoe+County&limit=25")
+grep -q '"total"' <<<"$search_json" || { echo "SEARCH MISSING total"; exit 1; }
 
 log "Deploy complete."

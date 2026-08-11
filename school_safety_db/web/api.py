@@ -30,11 +30,22 @@ def stats():
 
 
 @app.get("/api/schools/search")
-def search(q: str = "", state: str | None = None, limit: int = 25):
+def search(q: str = "", state: str | None = None, limit: int = 25, offset: int = 0):
     conn = get_conn()
     try:
-        results = queries.search_schools(conn, q, state, min(limit, 100))
-        return {"results": results}
+        capped = min(max(limit, 1), 100)
+        offset = max(offset, 0)
+        found = queries.search_schools(conn, q, state, capped, offset)
+        results, total = found["results"], found["total"]
+        return {
+            "results": results,
+            "total": total,
+            "limit": capped,
+            "offset": offset,
+            # Lets the UI say "showing 25 of 119" instead of presenting a
+            # truncated list as if it were the complete set of matches.
+            "has_more": offset + len(results) < total,
+        }
     finally:
         conn.close()
 

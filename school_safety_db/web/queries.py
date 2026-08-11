@@ -3,37 +3,131 @@ stay thin and the SQL is easy to find/test in isolation.
 """
 
 import bisect
+import re
 import sqlite3
 
+from school_safety_db.states import state_code_for_token
 from school_safety_db.web.narrative import build_verdict
 
+_TOKEN_SPLIT = re.compile(r"[\s,]+")
 
-def search_schools(conn: sqlite3.Connection, q: str, state: str | None, limit: int) -> list[dict]:
-    like = f"%{q}%"
-    where = "(s.name LIKE ? OR s.district_name LIKE ? OR s.city LIKE ?)"
-    params: list = [like, like, like]
+
+def _search_terms(q: str) -> list[tuple[str, str | None]]:
+    """Split a query into (text, state_code) terms.
+
+    Adjacent tokens are greedily joined when they spell a multi-word state
+    ("new mexico", "district of columbia"), so those resolve to a state code
+    instead of being matched as two unrelated words.
+    """
+    raw = [t for t in _TOKEN_SPLIT.split(q.strip()) if t]
+    terms: list[tuple[str, str | None]] = []
+    i = 0
+    while i < len(raw):
+        for span in (3, 2):
+            if i + span <= len(raw):
+                joined = " ".join(raw[i:i + span])
+                code = state_code_for_token(joined)
+                if code:
+                    terms.append((joined, code))
+                    i += span
+                    break
+        else:
+            terms.append((raw[i], state_code_for_token(raw[i])))
+            i += 1
+    return terms
+
+
+def search_schools(
+    conn: sqlite3.Connection,
+    q: str,
+    state: str | None,
+    limit: int,
+    offset: int = 0,
+) -> dict:
+    """Search schools by name / district / city / state.
+
+    Every term must match *something* (AND across terms, OR across columns),
+    so "silver lake elementary reno" works even though no single column holds
+    the whole string. Results are relevance-ordered before the LIMIT is
+    applied — with a plain alphabetical sort, a broad query like a district
+    name pushed the school you actually wanted past the cap and the UI showed
+    a truncated list as if it were complete.
+
+    Returns {"results": [...], "total": N} — the total is the full match count
+    ignoring limit/offset, so callers can say "showing 25 of 119" rather than
+    silently dropping the rest.
+    """
+    terms = _search_terms(q)
+
+    where_parts: list[str] = []
+    where_params: list = []
+    for text, code in terms:
+        like = f"%{text}%"
+        conds = ["s.name LIKE ?", "s.district_name LIKE ?", "s.city LIKE ?"]
+        where_params += [like, like, like]
+        if code:
+            conds.append("s.state = ?")
+            where_params.append(code)
+        where_parts.append("(" + " OR ".join(conds) + ")")
     if state:
-        where += " AND s.state = ?"
-        params.append(state.upper())
-    params.append(limit)
+        where_parts.append("s.state = ?")
+        where_params.append(state.upper())
+
+    if not where_parts:
+        return {"results": [], "total": 0}
+    where = " AND ".join(where_parts)
+
+    # Relevance tiers: exact name, name prefix, name substring, all terms
+    # somewhere in the name, then district/city-only matches.
+    ql = q.strip().lower()
+    rank_sql = "0"
+    rank_params: list = []
+    if ql:
+        all_terms_in_name = " AND ".join(["s.name LIKE ?"] * len(terms))
+        rank_sql = f"""
+            CASE
+                WHEN LOWER(s.name) = ? THEN 0
+                WHEN LOWER(s.name) LIKE ? THEN 1
+                WHEN LOWER(s.name) LIKE ? THEN 2
+                WHEN {all_terms_in_name} THEN 3
+                WHEN LOWER(s.district_name) LIKE ? THEN 4
+                ELSE 5
+            END
+        """
+        rank_params = (
+            [ql, f"{ql}%", f"%{ql}%"]
+            + [f"%{text}%" for text, _ in terms]
+            + [f"%{ql}%"]
+        )
+
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM schools s WHERE {where}", where_params
+    ).fetchone()[0]
 
     rows = conn.execute(
         f"""
         SELECT s.nces_school_id, s.name, s.district_name, s.city, s.state,
                s.latitude, s.longitude,
-               sc.safety_score, sc.transparency_grade, sc.scoreable, sc.school_year
+               sc.safety_score, sc.transparency_grade, sc.scoreable, sc.school_year,
+               {rank_sql} AS relevance
         FROM schools s
         LEFT JOIN scores sc ON sc.nces_school_id = s.nces_school_id
             AND sc.school_year = (
                 SELECT MAX(school_year) FROM scores WHERE nces_school_id = s.nces_school_id
             )
         WHERE {where}
-        ORDER BY s.name
-        LIMIT ?
+        ORDER BY relevance, s.name, s.nces_school_id
+        LIMIT ? OFFSET ?
         """,
-        params,
+        rank_params + where_params + [limit, offset],
     ).fetchall()
-    return [dict(r) for r in rows]
+
+    results = []
+    for r in rows:
+        d = dict(r)
+        d.pop("relevance", None)
+        results.append(d)
+    return {"results": results, "total": total}
 
 
 def get_school(conn: sqlite3.Connection, nces_school_id: str) -> dict | None:

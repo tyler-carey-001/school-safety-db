@@ -7,33 +7,59 @@ import PageShell from "../components/PageShell.jsx";
 import ScoreChip from "../components/ScoreChip.jsx";
 import SchoolMap from "../components/SchoolMap.jsx";
 
+const PAGE_SIZE = 50;
+
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [state, setState] = useState(searchParams.get("state") || "");
   const [results, setResults] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [searched, setSearched] = useState(false);
   const [view, setView] = useState("list"); // "list" | "map"
 
   useEffect(() => {
     if (!q.trim() && !state) {
       setResults([]);
+      setTotal(0);
+      setHasMore(false);
       setSearched(false);
       return;
     }
     const handle = setTimeout(() => {
-      searchSchools(q.trim(), state)
+      searchSchools(q.trim(), state, { limit: PAGE_SIZE, offset: 0 })
         .then((data) => {
           setResults(data.results);
+          setTotal(data.total);
+          setHasMore(data.has_more);
           setSearched(true);
         })
         .catch(() => {
           setResults([]);
+          setTotal(0);
+          setHasMore(false);
           setSearched(true);
         });
     }, 250);
     return () => clearTimeout(handle);
   }, [q, state]);
+
+  // Append the next page. Guarded on `loadingMore` so a double-click can't
+  // request the same offset twice and duplicate rows in the list.
+  function loadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    searchSchools(q.trim(), state, { limit: PAGE_SIZE, offset: results.length })
+      .then((data) => {
+        setResults((prev) => [...prev, ...data.results]);
+        setTotal(data.total);
+        setHasMore(data.has_more);
+      })
+      .catch(() => setHasMore(false))
+      .finally(() => setLoadingMore(false));
+  }
 
   // Keep the URL in sync so rankings/other pages can deep-link a search
   // (e.g. /?q=Houston%20ISD&state=TX from the rankings drill-down).
@@ -98,6 +124,14 @@ export default function SearchPage() {
         <p style={{ color: T.mutedSolid }}>No schools matched that search yet.</p>
       )}
 
+      {searched && results.length > 0 && (
+        <p style={{ fontSize: 13.5, color: T.mutedSolid, margin: "0 0 12px" }}>
+          {results.length < total
+            ? `Showing ${results.length} of ${total.toLocaleString()} matching schools`
+            : `${total.toLocaleString()} matching ${total === 1 ? "school" : "schools"}`}
+        </p>
+      )}
+
       {view === "map" && results.length > 0 && (
         <div style={{ marginBottom: 16 }}>
           <SchoolMap schools={results} />
@@ -129,6 +163,23 @@ export default function SearchPage() {
               </div>
             </Link>
           ))}
+
+          {hasMore && (
+            <button
+              onClick={loadMore}
+              disabled={loadingMore}
+              style={{
+                width: "100%", padding: "12px 18px", fontSize: 14.5, fontWeight: 600,
+                fontFamily: T.body, color: T.ink, background: T.card,
+                border: `1px solid ${T.line}`, borderRadius: 10,
+                cursor: loadingMore ? "default" : "pointer", opacity: loadingMore ? 0.6 : 1,
+              }}
+            >
+              {loadingMore
+                ? "Loading…"
+                : `Show ${Math.min(PAGE_SIZE, total - results.length)} more`}
+            </button>
+          )}
         </div>
       )}
     </PageShell>

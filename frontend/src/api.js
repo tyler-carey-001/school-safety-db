@@ -11,8 +11,8 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function searchSchools(q, state) {
-  const params = new URLSearchParams({ q });
+export function searchSchools(q, state, { limit = 50, offset = 0 } = {}) {
+  const params = new URLSearchParams({ q, limit, offset });
   if (state) params.set("state", state);
   return getJSON(`/api/schools/search?${params.toString()}`);
 }

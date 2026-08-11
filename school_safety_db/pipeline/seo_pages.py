@@ -452,6 +452,35 @@ def render_methodology_page() -> str:
     return _page(title, description, "/methodology", body, extra_head=extra_head)
 
 
+def render_404_page() -> str:
+    """The target of nginx's `error_page 404`.
+
+    Exists because every unknown URL used to return 200 with the SPA shell — a
+    soft 404, which tells a crawler that every path on the domain is a valid
+    page with the homepage's title. Deliberately routes onward: a 404 is most
+    often a stale link to a school or city page, so the useful thing is a way
+    back into the corpus, not an apology.
+    """
+    body = """
+  <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:32px;margin:0 0 12px;">
+    We couldn't find that page</h1>
+  <p style="font-size:15.5px;color:#5F706C;max-width:60ch;">
+    The link may be out of date, or the school may not be in the federal
+    collection we publish. These are good places to pick the trail back up:</p>
+  <ul style="font-size:15.5px;line-height:1.9;">
+    <li><a href="/">Search for a school by name, district, or city</a></li>
+    <li><a href="/states">Browse every state</a></li>
+    <li><a href="/methodology">How the safety score and transparency grade work</a></li>
+  </ul>
+"""
+    return _page(
+        "Page not found",
+        "That page doesn't exist. Search for a school, or browse safety scores by state.",
+        "/404",
+        body,
+    )
+
+
 # ------------------------------------------------------------- generation ----
 
 def generate_geo_pages(conn, dist_dir: str) -> dict:
@@ -560,6 +589,11 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
 
     with open(os.path.join(dist_dir, "methodology.html"), "w", encoding="utf-8") as f:
         f.write(render_methodology_page())
+
+    # nginx's error_page target. Written here so it can never be missing while
+    # the config references it.
+    with open(os.path.join(dist_dir, "404.html"), "w", encoding="utf-8") as f:
+        f.write(render_404_page())
 
     return {"cities": cities_written, "states": states_written}
 

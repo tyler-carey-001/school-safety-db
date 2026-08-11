@@ -32,8 +32,17 @@ def init_db() -> None:
 
     conn = get_conn()
     try:
+        # Freshness has to be decided BEFORE the schema runs: afterwards the
+        # core tables exist either way. A brand-new DB gets the *current* shape
+        # straight from schema.sqlite.sql, so it is already fully migrated —
+        # stamping it at 0 instead would make `migrate` replay every
+        # ALTER TABLE ... ADD COLUMN against columns that already exist.
+        fresh = not migrations.has_baseline_tables(conn)
         conn.executescript(SCHEMA_PATH.read_text())
         conn.commit()
-        migrations.ensure_baseline(conn)
+        if fresh:
+            migrations.stamp_fresh(conn)
+        else:
+            migrations.ensure_baseline(conn)
     finally:
         conn.close()

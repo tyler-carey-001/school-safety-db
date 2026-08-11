@@ -118,20 +118,52 @@ def _stamp(conn: sqlite3.Connection, version: int, name: str) -> None:
     )
 
 
+def has_baseline_tables(conn: sqlite3.Connection) -> bool:
+    """True if this DB already has the core tables.
+
+    Must be called *before* `init_db()` executes schema.sqlite.sql — after that
+    the tables always exist and a brand-new database is indistinguishable from
+    a pre-migration one.
+    """
+    return BASELINE_TABLES.issubset(_table_names(conn))
+
+
 def ensure_baseline(conn: sqlite3.Connection) -> bool:
     """Stamp version 0 if this DB predates the migration system.
 
     Returns True if the baseline stamp was written now. A database with the
     core tables but no `schema_version` rows was built by `init_db()` before
     migrations existed, so its tables are already at v0 — replaying migration
-    001 against it would fail on a duplicate column. A database with *no* core
-    tables is brand new and also stamps 0, since `init_db()` just created
-    everything at v0 shape.
+    001 against it would fail on a duplicate column.
+
+    NOT for brand-new databases: schema.sqlite.sql always builds the *current*
+    shape, so a fresh DB already has every column the migrations would add.
+    Stamping it at 0 would make `migrate` replay them and die on a duplicate
+    column. Use `stamp_fresh()` for that case — see `database.init_db`.
     """
     _ensure_version_table(conn)
     if applied_versions(conn):
         return False
     _stamp(conn, 0, "baseline")
+    conn.commit()
+    return True
+
+
+def stamp_fresh(conn: sqlite3.Connection, directory: Path = MIGRATIONS_DIR) -> bool:
+    """Mark a brand-new database as already at the newest migration.
+
+    schema.sqlite.sql is the canonical description of a *fresh* database and is
+    kept in step with the migrations, so a DB it just built is by definition
+    fully migrated. Recording that (rather than stamping 0) is what stops
+    `migrate` from replaying an `ALTER TABLE ... ADD COLUMN` against a table
+    that already has the column.
+    """
+    _ensure_version_table(conn)
+    if applied_versions(conn):
+        return False
+    _stamp(conn, 0, "baseline")
+    for m in discover_migrations(directory):
+        _stamp(conn, m.version, m.name)
     conn.commit()
     return True
 

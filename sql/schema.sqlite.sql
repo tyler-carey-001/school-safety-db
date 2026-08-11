@@ -155,12 +155,39 @@ CREATE TABLE IF NOT EXISTS scores (
     serious_share      REAL,   -- tier>=3 / all tier>=1 incidents ("severity mix")
     -- outputs
     safety_score       REAL,     -- 0-100, severity-weighted, peer-normalized
-    transparency_grade CHAR(1),  -- 'A'..'F'
+    transparency_grade CHAR(1),  -- 'A'..'F'; all six reachable as of method 1.0.0
     scoreable          BOOLEAN,  -- 0 => display "insufficient data", never a score
-    flags              TEXT,     -- comma-joined, e.g. 'zero_outlier,low_enrollment_shrunk'
+    flags              TEXT,     -- comma-joined, e.g. 'silent_record,low_enrollment_shrunk'
     method_version     TEXT,     -- reproduce any historical score
+    -- Peer-comparison inputs behind the transparency grade (method >= 1.0.0).
+    -- Stored rather than recomputed at render time so the school page, the
+    -- district page and any future rescore all quote the same numbers.
+    peer_reference_rate REAL,    -- 25th-pct incidents/1k among reporting peers of this size+level
+    expected_incidents  REAL,    -- peer_reference_rate * enrollment / 1000
+    reported_ratio      REAL,    -- reported rate / peer_reference_rate; <0.25 => under-reporting
+    categories_reported INTEGER, -- non-NULL count among the 14 tier-1..3 categories
+    peer_cohort         TEXT,    -- human-readable cohort label, e.g. 'high|~1200'
     computed_at        TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (nces_school_id, school_year)
+);
+
+-- Pre-1.0.0 scores, kept for the grade-change diff and as the rollback source.
+-- Deliberately not a versioned row in `scores`: its PK is
+-- (nces_school_id, school_year), so two method versions cannot coexist there.
+CREATE TABLE IF NOT EXISTS scores_archive (
+    nces_school_id     CHAR(12),
+    school_year        CHAR(7),
+    serious_per_1k     REAL,
+    moderate_per_1k    REAL,
+    total_incidents    INTEGER,
+    serious_share      REAL,
+    safety_score       REAL,
+    transparency_grade CHAR(1),
+    scoreable          BOOLEAN,
+    flags              TEXT,
+    method_version     TEXT,
+    computed_at        TEXT,
+    archived_at        TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ---------- Zillow ZHVI home values (Phase-3: affordable-safe cross-ref) ----------
@@ -196,6 +223,8 @@ CREATE TABLE IF NOT EXISTS geo_rankings (
     zhvi_latest              REAL,            -- city level only; NULL for state/district and unmatched cities
     zhvi_month               TEXT,
     affordability_percentile REAL,            -- city level only; higher = cheaper; see rankings.py inversion note
+    n_silent                 INTEGER,         -- members flagged silent_record; lets an unrankable
+                                              -- geo show a reporting profile instead of a blank
     method_version           TEXT NOT NULL,
     computed_at              TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (level, school_year, state, geo_key)

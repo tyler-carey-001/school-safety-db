@@ -3,8 +3,10 @@
 #
 # This replaces the Mac-side sync_to_vps.sh (retired 2026-08-02 when the VPS
 # became the primary dev machine — see CLAUDE.md "VPS-primary development").
-# Flow: test -> build SPA -> sync code+SPA to prod -> regenerate static pages
-# against the PROD database -> restart the API -> health-check.
+# Flow: test -> build SPA -> sync code+SPA to prod -> migrate the prod DB ->
+# restart the API + health-check -> regenerate static pages against the PROD
+# database. Migrations run before the restart and page generation after it;
+# see the comments at those two steps for why each ordering is load-bearing.
 #
 # Layout assumptions:
 #   dev  = /opt/school-safety-db-dev   (this repo, .venv, dev DB copy)
@@ -25,13 +27,13 @@ PY_PROD=/opt/miniconda3/envs/school-safety-db/bin/python
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
-log "1/6 Tests (dev venv, dev DB)"
+log "1/7 Tests (dev venv, dev DB)"
 (cd "$DEV" && "$PY_DEV" -m pytest tests/ -q)
 
-log "2/6 Frontend build (vite)"
+log "2/7 Frontend build (vite)"
 (cd "$DEV/frontend" && npm run build)
 
-log "3/6 Sync code + built SPA to prod"
+log "3/7 Sync code + built SPA to prod"
 # Code: no --delete at the top level (prod keeps its data/ and .env); the
 # package dir itself does get --delete so removed modules don't linger.
 rsync -a --delete "$DEV/school_safety_db/" "$PROD/school_safety_db/"
@@ -46,8 +48,16 @@ rsync -a "$DEV/deploy/" "$PROD/deploy/"
 rsync -a --delete "$DEV/frontend/dist/assets/" "$PROD/frontend/dist/assets/"
 rsync -a "$DEV/frontend/dist/index.html" "$PROD/frontend/dist/index.html"
 
-log "4/6 Refresh prod install (picks up dependency changes, if any)"
+log "4/7 Refresh prod install (picks up dependency changes, if any)"
 "$PY_PROD" -m pip install -q -e "$PROD" >/dev/null
+
+# Before the restart, deliberately: a new API process reading a not-yet-migrated
+# database is the bad ordering. --check also diffs the live schema against a
+# fresh schema.sqlite.sql build and exits 1 on drift (a column added to the
+# schema file with no matching migration), which `set -e` turns into an aborted
+# deploy. Until this step existed, schema edits were silent no-ops in prod.
+log "5/7 Apply schema migrations to prod DB"
+(cd "$PROD" && "$PY_PROD" -m school_safety_db migrate --check)
 
 # Restart BEFORE the long page regeneration, not after (reordered 2026-08-11).
 # Step 3 puts the new SPA bundle live the instant it lands — nginx serves it off
@@ -57,7 +67,7 @@ log "4/6 Refresh prod install (picks up dependency changes, if any)"
 # frontend called an endpoint the running API didn't have and got nginx's SPA
 # HTML fallback back instead of JSON. Static page generation doesn't touch the
 # API process, so it is safe to do after. Window is now ~2s, not ~7min.
-log "5/6 Restart API + health checks"
+log "6/7 Restart API + health checks"
 systemctl restart school-safety-db
 sleep 2
 systemctl is-active --quiet school-safety-db || { echo "SERVICE NOT ACTIVE"; exit 1; }
@@ -88,10 +98,17 @@ grep -q "School safety by state" <<<"$states_html" || {
 search_json=$(curl -fsS "http://127.0.0.1:8001/api/schools/search?q=Washoe+County&limit=25")
 grep -q '"total"' <<<"$search_json" || { echo "SEARCH MISSING total"; exit 1; }
 
+# An unknown path must 404, not return 200 + the SPA shell. A soft 404 tells
+# crawlers every URL on the domain is a valid page; it is also invisible to any
+# check that only looks at status codes of pages that DO exist. No -f here:
+# curl would exit non-zero on the 404 we are asking for.
+notfound=$(curl -s -o /dev/null -w '%{http_code}' https://schoolsafetyindex.com/zzz-deploy-check-404)
+[ "$notfound" = "404" ] || { echo "SOFT 404 REGRESSION: unknown path returned $notfound"; exit 1; }
+
 # Last, and safe to interrupt: these overwrite generated pages in place with
 # content the live site is already serving, so a killed run leaves prod
 # consistent — only some pages are staler than others.
-log "6/6 Regenerate static pages against prod DB (~1-7 min)"
+log "7/7 Regenerate static pages against prod DB (~1-7 min)"
 (cd "$PROD" \
   && "$PY_PROD" -m school_safety_db generate-static-pages \
   && "$PY_PROD" -m school_safety_db generate-geo-pages \

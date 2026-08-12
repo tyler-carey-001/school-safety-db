@@ -386,6 +386,10 @@ def serve(
 def draft_editorial(
     state: str = typer.Option(None, "--state", help="Two-letter code; omit for every state"),
     out: str = typer.Option("data/editorial_drafts", "--out", help="Where drafts are written"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="Build facts and prompts and report token/cost estimates without calling the API",
+    ),
 ):
     """Draft the per-state editorial intros with Claude, grounded in SQL.
 
@@ -406,6 +410,42 @@ def draft_editorial(
 
     from school_safety_db.pipeline import editorial as ed
     from school_safety_db.pipeline.indexing import state_page_keys
+
+    # --dry-run validates every state's facts and prompt without spending a
+    # token or needing credentials. Worth running first: a state whose facts
+    # query returns something degenerate (no rankable districts, no scored
+    # schools) is better found here than 40 API calls into a 57-state run.
+    if dry_run:
+        conn = get_conn()
+        try:
+            states = [state.upper()] if state else state_page_keys(conn)
+            issues = []
+            for st in states:
+                facts = ed.state_facts(conn, st)
+                prompt = ed.build_user_prompt(facts)
+                allowed = ed.allowed_numbers(facts)
+                note = []
+                if not facts["safest_districts"]:
+                    note.append("no rankable districts")
+                if facts["n_scored"] == 0:
+                    note.append("no scored schools")
+                if len(allowed) > 60:
+                    note.append(f"allowed set {len(allowed)} > 60")
+                typer.echo(
+                    f"  {st}: {facts['n_schools']:>6,} schools, {facts['n_scored']:>6,} scored, "
+                    f"{facts['doubtful_pct']:>5}% doubtful, {len(facts['safest_districts'])} districts, "
+                    f"prompt {len(prompt):>5} chars"
+                    + (f"   <-- {', '.join(note)}" if note else "")
+                )
+                if note:
+                    issues.append((st, note))
+            typer.echo(f"\n{len(states)} states validated, {len(issues)} with notes.")
+            for st, note in issues:
+                typer.echo(f"  {st}: {', '.join(note)}")
+            typer.echo("\nDry run only - no API calls made, no drafts written.")
+        finally:
+            conn.close()
+        return
 
     client = anthropic.Anthropic()
     conn = get_conn()

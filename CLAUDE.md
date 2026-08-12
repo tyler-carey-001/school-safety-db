@@ -587,6 +587,19 @@ Things that will look over-engineered and are not:
   data measures *reporting*, not safety. Two tests assert those rules survive
   prompt edits.
 
+**Run `draft-editorial --dry-run` first.** It builds every state's facts and
+prompt, reports them, and makes no API call — so a state whose data is
+degenerate is found before 40 calls into a 57-state run. That is not
+hypothetical: the first dry run found five jurisdictions (AS, BI, GU, MP, VI)
+with **zero** scoreable schools and zero rankable districts. Asking a model
+"which districts here are safest" when the true answer is "none can be scored"
+is a prompt with nothing true to fill it — the most reliable way to induce a
+fabricated number. Those five now take a **deterministic templated paragraph
+with no model call at all** (`has_nothing_to_say` / `render_no_data_editorial`),
+which also means they can be regenerated with no credentials. There is no prose
+value a model could add there anyway: the honest version is the same three
+paragraphs every time.
+
 `anthropic` is an **optional** dependency (`pip install -e ".[editorial]"`).
 Nothing in the serving path imports it — the site never calls an LLM at
 request time, and `draft-editorial` exits with a message if the SDK is absent.

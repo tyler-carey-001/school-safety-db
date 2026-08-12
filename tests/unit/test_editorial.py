@@ -129,3 +129,49 @@ def test_prompt_forbids_calling_schools_dangerous():
     dangerous is both wrong and the fastest route to a defamation problem."""
     assert "dangerous" in editorial.SYSTEM_PROMPT.lower()
     assert "reporting" in editorial.SYSTEM_PROMPT.lower()
+
+
+# ------------------------------------------------- jurisdictions with no data
+
+NO_DATA_FACTS = {
+    "state": "GU", "state_name": "Guam", "year": "2021-22",
+    "n_schools": 44, "n_scored": 0, "n_doubtful": 0, "doubtful_pct": 0.0,
+    "national_doubtful_pct": 11.3, "n_districts": 1, "n_rankable_districts": 0,
+    "safest_districts": [],
+}
+
+
+def test_no_scoreable_data_takes_the_templated_path():
+    """Five jurisdictions have zero scoreable schools. Asking a model "which
+    districts here are safest" when the answer is "none can be scored" hands
+    it a prompt with nothing true to fill — the most reliable way to induce a
+    fabricated number. Found by --dry-run before any tokens were spent."""
+    assert editorial.has_nothing_to_say(NO_DATA_FACTS) is True
+    assert editorial.has_nothing_to_say(FACTS) is False
+
+
+def test_templated_editorial_needs_no_client_and_verifies_clean():
+    text = editorial.render_no_data_editorial(NO_DATA_FACTS)
+    assert editorial.verify_draft(text, NO_DATA_FACTS) == []
+    assert "44" in text and "Guam" in text
+    # Must not imply the schools are unsafe — only that the data can't score them.
+    assert "dangerous" not in text.lower()
+    assert "statement about the data, not about the schools" in text
+
+
+def test_draft_state_makes_no_api_call_for_a_no_data_state(tmp_path):
+    """client=None would raise if the model path were taken."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA_PATH.read_text())
+    conn.execute(
+        "INSERT INTO schools (nces_school_id, nces_lea_id, name, district_name, state) "
+        "VALUES ('660000100001', '6600001', 'A School', 'GUAM DOE', 'GU')"
+    )
+    conn.commit()
+    try:
+        r = editorial.draft_state(conn, None, "GU", str(tmp_path))
+        assert r["templated"] is True and r["verified"] is True
+        assert not r["path"].endswith(".REJECTED")
+    finally:
+        conn.close()

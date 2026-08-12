@@ -315,6 +315,45 @@ def generate_state_editorial(client, facts: dict, *, effort: str = "high") -> st
     return "".join(b.text for b in message.content if b.type == "text").strip()
 
 
+def has_nothing_to_say(facts: dict) -> bool:
+    """True when the honest answer is "we have no scoreable data here".
+
+    Five jurisdictions in the 2021-22 collection have zero scoreable schools
+    and zero rankable districts: American Samoa, Guam, the Northern Mariana
+    Islands, the U.S. Virgin Islands, and Bureau of Indian Education schools.
+    """
+    return facts["n_scored"] == 0 or not facts["safest_districts"]
+
+
+def render_no_data_editorial(facts: dict) -> str:
+    """A fixed, honest paragraph for jurisdictions with no scoreable data.
+
+    Deliberately NOT model-written. Asking a model to write "which districts
+    here are safest" when the true answer is "none of them can be scored"
+    hands it a prompt with nothing true to fill it with — the single most
+    reliable way to induce a fabricated number. There is also nothing for a
+    model to add: the honest version is four sentences and they're the same
+    four every time.
+    """
+    n = facts["n_schools"]
+    return (
+        f'<p>{facts["state_name"]} has {n:,} public '
+        f'{"school" if n == 1 else "schools"} in the federal collection we '
+        f'publish, and we are not able to score any of them for the '
+        f'{facts["year"]} year.</p>\n'
+        f'<p>That is a statement about the data, not about the schools. A school '
+        f'gets a safety score here only when its own reporting is complete enough '
+        f'to support one — enough of the federal incident categories filed, at '
+        f'rates in line with schools of the same size and grade range nationally. '
+        f'Where that threshold isn\'t met we publish no score rather than a '
+        f'number we can\'t stand behind.</p>\n'
+        f'<p>Each school below still has its own page showing exactly what was '
+        f'and wasn\'t reported. For how the threshold works, see '
+        f'<a href="/methodology">how we score</a>; for what this data cannot '
+        f'tell you either way, see <a href="/limitations">limitations</a>.</p>'
+    )
+
+
 def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> dict:
     """Generate, verify, and write one state's draft.
 
@@ -322,10 +361,19 @@ def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> d
     run should surface every bad draft at the end, not stop at the first.
     """
     facts = state_facts(conn, state)
-    text = generate_state_editorial(client, facts)
 
-    bad_numbers = verify_draft(text, facts)
-    bad_districts = verify_district_names(text, facts, conn)
+    # No scoreable data -> deterministic paragraph, no model call. See
+    # has_nothing_to_say: a prompt with nothing true to fill it is the most
+    # reliable way to induce a fabricated number, and there is no prose value
+    # a model could add here.
+    if has_nothing_to_say(facts):
+        text = render_no_data_editorial(facts)
+        bad_numbers, bad_districts, templated = [], [], True
+    else:
+        text = generate_state_editorial(client, facts)
+        bad_numbers = verify_draft(text, facts)
+        bad_districts = verify_district_names(text, facts, conn)
+        templated = False
     ok = not bad_numbers and not bad_districts
 
     os.makedirs(out_dir, exist_ok=True)
@@ -344,6 +392,7 @@ def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> d
         "state": state,
         "path": path,
         "verified": ok,
+        "templated": templated,
         "unbacked_numbers": bad_numbers,
         "bad_districts": bad_districts,
         "words": len(text.split()),

@@ -600,6 +600,51 @@ which also means they can be regenerated with no credentials. There is no prose
 value a model could add there anyway: the honest version is the same three
 paragraphs every time.
 
+**Two backends.** `--backend cli` (default) shells out to the local `claude`
+login, so no API key is needed — same pattern as OtherProject's
+`AI_BACKEND=claude`. `--backend api` uses the SDK. Two things the CLI backend
+must do, both verified rather than assumed: run in an **empty temp directory**
+(`claude -p` reads CLAUDE.md from its cwd — from the project root it silently
+prepends ~600 lines of pipeline internals to every prompt), and **disable every
+tool** (a prose task; a model with WebSearch may go looking for corroboration
+and find numbers outside the fact set). Cost: the CLI carries Claude Code's own
+system prompt and tool schemas, measured ~17K context tokens per call even from
+a clean directory. CLI is convenient, SDK is cheap; both share the checks.
+
+**Three defects surfaced in the first full 57-state run, each found by a
+different mechanism.** Worth recording, because they shaped the tooling:
+
+1. **A fabricated derived number — caught by `verify_draft`.** Kansas wrote
+   "the other 262 districts": 290 districts minus 28 rankable, a subtraction the
+   model performed itself. Arithmetically true, never computed, never given to
+   it. This is the failure the module exists for and it fired unprompted.
+2. **A semantically wrong but numerically clean sentence — caught only by
+   reading SQL.** "Clark County holds 373 of the state's 769 schools." Clark
+   County has 386; `geo_rankings.n_schools` counts the *scoring frame*. Every
+   figure was real, so the verifier passed it. **The bug was the label, not the
+   model** — the prompt now says "in this district's scored set" and forbids
+   comparing those counts to the state total. This class of error is what no
+   check here can catch, and the reason drafts are reviewed.
+3. **Corpus-level sameness — invisible per page.** 13 of 52 drafts opened with
+   "Most…" (the prompt had banned opening with state-name-plus-statistic and
+   the model converged on a different formula), and 3 led with `<h2>`. Grepping
+   by hand found one of the three, which is why `audit_draft()` is now code and
+   runs on every draft: leading/multiple `<h2>`, markdown artifacts, document
+   wrapper, unbalanced `<p>`, unexpected tags. A structural failure rejects a
+   draft exactly like a factual one.
+
+Calibration note: 7 of the first run's 8 rejections were **false positives** —
+half the country numbers its districts ("Laurens 56", "Quincy SD 172",
+"Sioux Falls 49-5"), so naming the district correctly tripped the number check.
+Digits inside a fact-set district *name* are now allowed. That widening is
+narrow on purpose and has a test asserting Kansas's `262` is **still** rejected
+after it — a checker that admits derived figures is worth nothing.
+
+**The drafts live in `data/`, which is gitignored** — they exist only on this
+VPS and cost real API spend to regenerate. That is deliberate for now
+(unreviewed model output doesn't belong in the repo), but it means they are not
+backed up. Commit them somewhere tracked once reviewed.
+
 `anthropic` is an **optional** dependency (`pip install -e ".[editorial]"`).
 Nothing in the serving path imports it — the site never calls an LLM at
 request time, and `draft-editorial` exits with a message if the SDK is absent.

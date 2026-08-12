@@ -153,6 +153,19 @@ def allowed_numbers(facts: dict) -> set[str]:
         add(d["percentile"])
         add(d["n_scoreable"])
         add(d["n_schools"])
+        # Digits inside the district's own NAME. Half the country numbers its
+        # districts — "Laurens 56", "Quincy SD 172", "Academy School District
+        # No. 20", "Sioux Falls 49-5", "Bullhead City School District (4378)"
+        # — so a draft that names the district correctly trips the number
+        # check. Seven of the first 57 drafts were rejected for exactly this.
+        # Narrow on purpose: this only allows digits that are literally part of
+        # a string we handed the model, so it does NOT admit a derived figure.
+        # (Kansas was rejected in the same run for "the other 262" — 290
+        # districts minus 28 rankable, a subtraction the model did itself. That
+        # rejection must survive this fix, and there's a test for it.)
+        for part in re.findall(r"\d+", d["district"]):
+            values.add(part)
+            values.add(part.lstrip("0") or "0")
     # The collection year appears as "2021-22"; allow both halves.
     if facts.get("year"):
         for part in re.split(r"\D+", str(facts["year"])):
@@ -298,8 +311,20 @@ Cover, in whatever order reads best:
 what that does and doesn't mean.
 - Why most districts here aren't ranked, if that's the case.
 
-Do not open with the state name and a statistic — that reads like a form \
-letter across 51 pages. Find the specific thing about this state's data.
+Structure: open with a <p>. Never lead with the <h2> — the heading belongs \
+partway down, introducing the district section.
+
+Openings — this is generated for 52 states and they are read as a set, so a \
+shared opening formula reads copy-pasted even when each page is individually \
+fine. Do not open with:
+  - the state name followed by a statistic ("Nevada has 769 schools…")
+  - the word "Most" ("Most districts here are not ranked…")
+  - a meta-sentence about the page itself ("This page shows…", "Most state \
+pages on this site…")
+Open instead on the concrete thing that is true of THIS state's data and \
+would not be true of its neighbour's — a named district, a specific \
+contrast with the national figure, a structural fact about how the state \
+organises its schools. Vary the sentence shape, not just the words.
 
 One trap to avoid: the district counts above are counts within each district's \
 own scored set. They are NOT that district's total number of schools, so do \
@@ -400,6 +425,36 @@ def generate_state_editorial(client, facts: dict, *, effort: str = "high") -> st
     return "".join(b.text for b in message.content if b.type == "text").strip()
 
 
+_ALLOWED_TAGS = {"p", "h2", "a", "em", "strong", "br"}
+
+
+def audit_draft(text: str) -> list[str]:
+    """Structural problems in a draft, independent of its facts.
+
+    Exists because the two defects that survived the first full 57-state run
+    were structural, not factual — 13 drafts sharing an opening word, and 3
+    leading with <h2> instead of prose. `verify_draft` cannot see either: it
+    checks whether numbers are backed, not whether the page is shaped right.
+    Doing this by hand missed two of the three, so it is code now.
+    """
+    s = text.strip()
+    found = []
+    if s.startswith("<h2"):
+        found.append("leads with h2")
+    if s.count("<h2") > 1:
+        found.append(f"{s.count('<h2')} h2 tags")
+    if re.search(r"^#{1,6}\s|\*\*|^\s*[-*]\s", s, re.M):
+        found.append("markdown artifacts")
+    if "<html" in s.lower() or "<!doctype" in s.lower():
+        found.append("full document wrapper")
+    if s.count("<p>") != s.count("</p>"):
+        found.append("unbalanced <p>")
+    for tag in re.findall(r"<(\w+)", s):
+        if tag.lower() not in _ALLOWED_TAGS:
+            found.append(f"unexpected <{tag}>")
+    return sorted(set(found))
+
+
 def has_nothing_to_say(facts: dict) -> bool:
     """True when the honest answer is "we have no scoreable data here".
 
@@ -469,7 +524,8 @@ def draft_state(
         bad_numbers = verify_draft(text, facts)
         bad_districts = verify_district_names(text, facts, conn)
         templated = False
-    ok = not bad_numbers and not bad_districts
+    structure = audit_draft(text)
+    ok = not bad_numbers and not bad_districts and not structure
 
     os.makedirs(out_dir, exist_ok=True)
     suffix = "" if ok else ".REJECTED"
@@ -479,7 +535,8 @@ def draft_state(
             f.write(
                 "<!-- FAILED VERIFICATION - DO NOT PUBLISH\n"
                 f"     unbacked numbers: {bad_numbers}\n"
-                f"     bad district names: {bad_districts}\n-->\n"
+                f"     bad district names: {bad_districts}\n"
+                f"     structural problems: {structure}\n-->\n"
             )
         f.write(text + "\n")
 
@@ -490,5 +547,6 @@ def draft_state(
         "templated": templated,
         "unbacked_numbers": bad_numbers,
         "bad_districts": bad_districts,
+        "structure": structure,
         "words": len(text.split()),
     }

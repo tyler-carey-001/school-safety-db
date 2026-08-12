@@ -188,3 +188,56 @@ def test_district_counts_are_labelled_as_scored_set_not_total_schools():
     prompt = editorial.build_user_prompt(FACTS)
     assert "scored set" in prompt
     assert "do not" in prompt.lower() and "holds N of the state" in prompt
+
+
+# ------------------- district names carrying digits (false-positive class)
+
+NUMBERED_FACTS = {
+    **FACTS, "state": "SC", "state_name": "South Carolina",
+    "n_districts": 290, "n_rankable_districts": 28,
+    "safest_districts": [
+        {"district": "Laurens 56", "percentile": 92, "n_scoreable": 8, "n_schools": 9},
+        {"district": "Quincy SD 172", "percentile": 88, "n_scoreable": 7, "n_schools": 7},
+        {"district": "Sioux Falls School District 49-5", "percentile": 80,
+         "n_scoreable": 20, "n_schools": 24},
+    ],
+}
+
+
+def test_digits_inside_a_real_district_name_are_not_flagged():
+    """Half the country numbers its districts. A draft that names the district
+    correctly was tripping the number check — 7 of the first 57 drafts were
+    rejected for this and every one was a false positive."""
+    text = ("<p>Laurens 56 leads, followed by Quincy SD 172 and "
+            "Sioux Falls School District 49-5.</p>")
+    assert editorial.verify_draft(text, NUMBERED_FACTS) == []
+
+
+def test_the_name_digit_allowance_still_catches_a_derived_number():
+    """The load-bearing half of that fix. Kansas was rejected in the same run
+    for 'the other 262' — 290 districts minus 28 rankable, a subtraction the
+    model performed itself. Allowing name digits must not admit that."""
+    text = "<p>That is not a judgment about the other 262 districts.</p>"
+    assert "262" in editorial.verify_draft(text, NUMBERED_FACTS)
+
+
+def test_zero_padded_name_digits_match_either_form():
+    """'Spartanburg 06' may be written as 06 or 6."""
+    facts = {**NUMBERED_FACTS, "safest_districts": [
+        {"district": "Spartanburg 06", "percentile": 90, "n_scoreable": 5, "n_schools": 6},
+    ]}
+    assert editorial.verify_draft("<p>Spartanburg 06 and Spartanburg 6.</p>", facts) == []
+
+
+def test_prompt_bans_the_observed_opening_convergence():
+    """The first 57-draft run had 13 of 52 model-written drafts opening with
+    "Most..." — a quarter of the corpus. The prompt had banned opening with
+    state-name-plus-statistic and the model converged on a different formula
+    instead. These pages are read as a set, so a shared opening reads
+    copy-pasted even when each page is individually fine, and that is the
+    scaled-content signal the site can least afford."""
+    prompt = editorial.build_user_prompt(FACTS)
+    assert '"Most"' in prompt
+    assert "read as a set" in prompt
+    # And the structural fix from the same sweep: WA led with its <h2>.
+    assert "Never lead with the <h2>" in prompt

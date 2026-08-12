@@ -363,6 +363,31 @@ then computes a fresh percentile within each level's own pool. See the
 module docstring in `pipeline/rankings.py` for the full rationale, including
 the same inversion pitfall for the ZHVI affordability percentile.
 
+## nginx: two rules that broke the site when changed
+
+Both learned the hard way on 2026-08-12; the deploy now asserts against both.
+
+**`location = /` must be explicit.** `try_files $uri $uri.html @spa` has no
+directory-index step, so "/" matches nothing, falls through to `@spa`, fails its
+allowlist, and **serves the 404 page with a 404 status.** The homepage was down
+until an explicit `location = / { try_files /index.html =404; }` was added. Every
+pre-existing health check passed throughout — they asserted that junk 404s, never
+that real pages 200.
+
+**Do NOT put `$uri/` back in `try_files`.** It matched the generated directories
+(`districts/`, `cities/`, `schools/`), so `/districts` 301'd to `/districts/` and
+then **403'd** because autoindex is off. The fix for a bare collection path is a
+generated index page (`districts.html`, `cities.html`), not a directory match.
+
+Those two interact: the obvious fix for each is the other's bug. Keep the
+explicit root location and no `$uri/`.
+
+**When a route becomes pre-rendered, take it out of the `@spa` allowlist** —
+`rankings` and `guide` both did. Only `/schools/{id}` still legitimately falls
+back. A pre-rendered route left in the list means an unknown child path serves
+the shell, which since the homepage injection means it serves the **homepage's
+body** — how `/guide/affordable-safe-schools` came to dead-end on the homepage.
+
 ## Page tiers (what is pre-rendered vs SPA)
 
 | URL | Pages | Source |
@@ -548,6 +573,25 @@ any unknown-Host HTTPS request served *this* site by fallthrough.)
 TLS via certbot, cert expires 2026-10-17 (auto-renews via `certbot.timer`).
 Domain registered/DNS hosted at Cloudflare, DNS-only mode (not proxied) so
 certbot's HTTP-01 challenge reaches the origin directly.
+
+## Publishing editorials: two traps
+
+`seo_pages.load_editorials()` reads `data/editorial_published/`, deliberately
+separate from the drafts directory so page generation can never pick up
+unreviewed model output. Publishing is per-state and reversible — delete a file,
+regenerate, and that page is back to tables only.
+
+**`EDITORIAL_DIR` is CWD-relative and generation runs in PROD.** The first
+publish silently regenerated all 57 state pages *without* their editorials
+because the promoted directory only existed in the dev tree. `deploy.sh` now
+rsyncs `data/editorial_published/` (and only that — never the drafts).
+
+**Publishing surfaced a contradiction on 52 of 57 state pages.** The chip read
+"732 SCHOOLS" while the editorial prose said 769: `geo_rankings.n_schools`
+counts schools with a scores row, not every public school in the state. Same
+root confusion as the Clark County scored-set error, but visible as two numbers
+disagreeing on one page. `render_state_page` now takes the true count. If you
+add a number to a state page, check which basis it uses.
 
 ## Editorial drafts are LLM-written, SQL-grounded, and human-reviewed
 

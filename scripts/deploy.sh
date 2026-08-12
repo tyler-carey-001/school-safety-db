@@ -42,6 +42,15 @@ rsync -a "$DEV/pyproject.toml" "$DEV/CLAUDE.md" "$PROD/"
 rsync -a "$DEV/scripts/" "$PROD/scripts/"
 rsync -a "$DEV/sql/" "$PROD/sql/"
 rsync -a "$DEV/deploy/" "$PROD/deploy/"
+# Reviewed editorial fragments. Page generation runs IN PROD with prod as its
+# CWD, and seo_pages.EDITORIAL_DIR is CWD-relative — without this the state
+# pages regenerate silently without their editorials, which is exactly what
+# happened the first time they were published. Drafts are NOT synced: only the
+# reviewed, promoted directory crosses into prod.
+if [ -d "$DEV/data/editorial_published" ]; then
+  mkdir -p "$PROD/data/editorial_published"
+  rsync -a --delete "$DEV/data/editorial_published/" "$PROD/data/editorial_published/"
+fi
 # SPA build: hashed bundles under assets/ can be --delete'd safely; the new
 # index.html referencing them lands in the same step. Generated pages
 # (schools/, cities/, states/, sitemap*) live only in prod and are untouched.
@@ -105,6 +114,7 @@ grep -q '"total"' <<<"$search_json" || { echo "SEARCH MISSING total"; exit 1; }
 notfound=$(curl -s -o /dev/null -w '%{http_code}' https://schoolsafetyindex.com/zzz-deploy-check-404)
 [ "$notfound" = "404" ] || { echo "SOFT 404 REGRESSION: unknown path returned $notfound"; exit 1; }
 
+
 # Last, and safe to interrupt: these overwrite generated pages in place with
 # content the live site is already serving, so a killed run leaves prod
 # consistent — only some pages are staler than others.
@@ -113,5 +123,27 @@ log "7/7 Regenerate static pages against prod DB (~1-7 min)"
   && "$PY_PROD" -m school_safety_db generate-static-pages \
   && "$PY_PROD" -m school_safety_db generate-geo-pages \
   && "$PY_PROD" -m school_safety_db generate-sitemap)
+
+# Route assertions run HERE, after regeneration, not with the step-6 API health
+# checks: a deploy that introduces a new page (as this one did with /districts,
+# /cities and the pre-rendered guide) writes it in step 7, so checking earlier
+# would fail on a page that does not exist yet.
+#
+# These exist because tightening try_files to stop /districts 301-then-403ing
+# also removed the directory-index step that resolved "/" to /index.html — the
+# homepage served the 404 PAGE with a 404 STATUS, and every existing check
+# still passed. Assert the pages that must exist, not only that junk 404s.
+log "Verifying routes"
+for path in / /methodology /limitations /rankings /districts /cities \
+            /guide/affordable-safe-schools /states /states/nv; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "https://schoolsafetyindex.com${path}")
+  [ "$code" = "200" ] || { echo "BROKEN ROUTE: ${path} returned ${code}"; exit 1; }
+done
+
+# 200 is not enough for the homepage: it is both the site root and nginx's SPA
+# fallback target, so serving the wrong file still returns 200-shaped success.
+home=$(curl -fsS https://schoolsafetyindex.com/)
+grep -q "ssi:prerendered-home:start" <<<"$home" || {
+  echo "HOMEPAGE LOST ITS PRERENDERED CONTENT"; exit 1; }
 
 log "Deploy complete."

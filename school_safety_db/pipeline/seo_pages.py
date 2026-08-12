@@ -1071,7 +1071,12 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
     makes a bare collection path 404; this makes it a useful page instead —
     and it is a second crawl entry into ~18K district and ~18K city pages.
     """
-    label = "school districts" if kind == "districts" else "cities"
+    # Explicit plural/singular pairs. A naive label[:-1] turned "cities" into
+    # "citie" and shipped it as an <h1>.
+    label, singular = (
+        ("school districts", "school district") if kind == "districts"
+        else ("cities", "city")
+    )
     rows = "".join(
         f'<tr><td><a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">'
         f'{_e(state_name(st))}</a></td>'
@@ -1081,7 +1086,7 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
     total = sum(n for _, n in per_state)
     body = f"""
   <div class="crumbs"><a href="/">Home</a> › {_e(label.title())}</div>
-  <h1>Every US {_e(label[:-1] if label.endswith('s') else label)} with school safety data</h1>
+  <h1>Every US {_e(singular)} with school safety data</h1>
   <p style="font-size:14.5px;line-height:1.6;max-width:65ch;">We publish a page for each of
   the {total:,} {_e(label)} that contain at least one public school in the {_e(year)} federal
   collection — including the ones we cannot rank, which show what their schools did and
@@ -1095,7 +1100,7 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
 """
     return _page(
         f"All US {label.title()} — School Safety Data | {SITE_NAME}",
-        f"Browse school safety data for every US {label[:-1]} with public schools, "
+        f"Browse school safety data for every US {singular} with public schools, "
         f"built from the federal Civil Rights Data Collection.",
         f"/{kind}", body,
         extra_head=_ld_script(breadcrumb_ld([

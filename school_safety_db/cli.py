@@ -386,6 +386,11 @@ def serve(
 def draft_editorial(
     state: str = typer.Option(None, "--state", help="Two-letter code; omit for every state"),
     out: str = typer.Option("data/editorial_drafts", "--out", help="Where drafts are written"),
+    backend: str = typer.Option(
+        "cli", "--backend",
+        help="'cli' shells out to the local `claude` login (no API key); "
+             "'api' uses the Anthropic SDK (needs credentials, ~17K fewer context tokens/call)",
+    ),
     dry_run: bool = typer.Option(
         False, "--dry-run",
         help="Build facts and prompts and report token/cost estimates without calling the API",
@@ -402,12 +407,6 @@ def draft_editorial(
     Needs Anthropic credentials (ANTHROPIC_API_KEY, or an `ant auth login`
     profile) and `pip install -e ".[editorial]"`.
     """
-    try:
-        import anthropic
-    except ImportError:
-        typer.echo('anthropic SDK not installed - run: pip install -e ".[editorial]"')
-        raise typer.Exit(1)
-
     from school_safety_db.pipeline import editorial as ed
     from school_safety_db.pipeline.indexing import state_page_keys
 
@@ -447,7 +446,18 @@ def draft_editorial(
             conn.close()
         return
 
-    client = anthropic.Anthropic()
+    client = None
+    if backend == "api":
+        try:
+            import anthropic
+        except ImportError:
+            typer.echo('anthropic SDK not installed - run: pip install -e ".[editorial]"')
+            raise typer.Exit(1)
+        client = anthropic.Anthropic()
+    elif backend != "cli":
+        typer.echo(f"unknown backend {backend!r} - use 'cli' or 'api'")
+        raise typer.Exit(1)
+
     conn = get_conn()
     try:
         states = [state.upper()] if state else state_page_keys(conn)
@@ -455,7 +465,7 @@ def draft_editorial(
         for st in states:
             typer.echo(f"  drafting {st}...")
             try:
-                results.append(ed.draft_state(conn, client, st, out))
+                results.append(ed.draft_state(conn, client, st, out, backend=backend))
             except Exception as exc:  # one bad state must not kill a 51-state run
                 typer.echo(f"    FAILED: {exc}")
                 results.append({"state": st, "verified": False, "error": str(exc)})

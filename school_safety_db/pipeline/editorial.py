@@ -158,8 +158,16 @@ def allowed_numbers(facts: dict) -> set[str]:
         for part in re.split(r"\D+", str(facts["year"])):
             if part:
                 values.add(part)
-    # Ordinals and small counts used in prose ("the five safest", "3 or more").
-    values.update({"1", "2", "3", "4", "5", "10", "100", "25"})
+    # Ordinals and small counts used in prose ("the five safest").
+    values.update({"1", "2", "3", "4", "5", "100"})
+    # Published method constants. These are NOT per-state facts — they come
+    # from METHOD_CONTEXT and appear verbatim on /methodology, so a draft that
+    # explains the method will legitimately cite them. Enumerated explicitly
+    # rather than waved through: every entry here is a number the verifier can
+    # no longer catch, so each one has to be a constant we actually publish.
+    #   1500 - peer cohort size          25 - the 25th percentile bar
+    #   3    - D shortfall threshold     10 - E shortfall threshold
+    values.update({"1500", "1,500", "25", "3", "10"})
     return values
 
 
@@ -252,9 +260,17 @@ data are differences in reporting behavior, not in child safety.
 
 
 def build_user_prompt(facts: dict) -> str:
+    # `n_schools` on a geo_rankings row counts schools in the SCORING FRAME,
+    # not every school in the district — Clark County NV is 373 here and 386 in
+    # `schools`. Labelling it plainly as "in the scored set" is not pedantry: the
+    # first NV draft read the bare number as a school count and wrote "Clark
+    # County holds 373 of the state's 769 schools", comparing a frame count
+    # against a full count. Every figure in that sentence was real, which is
+    # exactly why the verifier passed it.
     districts = "\n".join(
         f"  - {d['district']}: safer than {d['percentile']}% of ranked US districts "
-        f"({d['n_scoreable']} of {d['n_schools']} schools have data complete enough to score)"
+        f"({d['n_scoreable']} of the {d['n_schools']} schools in this district's "
+        f"scored set have data complete enough to score)"
         for d in facts["safest_districts"]
     ) or "  (no district in this state has enough scoreable schools to rank)"
 
@@ -284,7 +300,76 @@ what that does and doesn't mean.
 
 Do not open with the state name and a statistic — that reads like a form \
 letter across 51 pages. Find the specific thing about this state's data.
+
+One trap to avoid: the district counts above are counts within each district's \
+own scored set. They are NOT that district's total number of schools, so do \
+not compare them to the state total or say a district "holds N of the state's \
+M schools" — those two numbers count different things.
 """
+
+
+def generate_via_cli(facts: dict, *, model: str = MODEL, timeout: int = 300) -> str:
+    """Generate a draft by shelling out to the local `claude` CLI.
+
+    Why this backend exists: it uses the CLI's own login, so no API key has to
+    be provisioned or stored on the box. Same pattern as OtherProject's
+    `AI_BACKEND=claude`.
+
+    Two things this gets right that a naive invocation does not:
+
+    * **It runs in an empty temp directory.** `claude -p` reads CLAUDE.md from
+      its working directory. Run from the project root it silently prepends
+      ~600 lines of pipeline internals, deploy notes and scoring rationale to
+      every editorial prompt — contaminating the task and paying for it on all
+      52 calls. Verified by asking a test invocation what was in its context;
+      it named the file.
+    * **It disables every tool.** This is a prose task. A model with Bash and
+      WebSearch available may go looking for corroboration, which is both
+      slower and a route to numbers that aren't in the fact set.
+
+    Cost note: the CLI carries Claude Code's own system prompt and tool
+    definitions — measured at ~17K context tokens per call even from a clean
+    directory with a one-word prompt (~$0.06). The SDK backend sends only the
+    prompts in this module. The CLI is the convenient path; the SDK is the
+    cheap one.
+    """
+    import json
+    import subprocess
+    import tempfile
+
+    prompt = f"{SYSTEM_PROMPT}\n\n{METHOD_CONTEXT}\n\n{build_user_prompt(facts)}"
+
+    with tempfile.TemporaryDirectory() as clean_cwd:
+        proc = subprocess.run(
+            [
+                "claude", "-p", prompt,
+                "--model", model,
+                "--output-format", "json",
+                # Prose task: no tool should ever be reachable.
+                "--disallowed-tools", "Bash", "Read", "Write", "Edit",
+                "Glob", "Grep", "WebFetch", "WebSearch", "Task",
+            ],
+            cwd=clean_cwd,          # keeps the project's CLAUDE.md out of context
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"claude CLI exited {proc.returncode}: {(proc.stderr or proc.stdout)[:400]}"
+        )
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"claude CLI returned non-JSON: {proc.stdout[:400]}") from exc
+
+    if payload.get("is_error"):
+        raise RuntimeError(f"claude CLI reported an error: {payload.get('result')!r}")
+    text = (payload.get("result") or "").strip()
+    if not text:
+        raise RuntimeError("claude CLI returned an empty result")
+    return text
 
 
 def generate_state_editorial(client, facts: dict, *, effort: str = "high") -> str:
@@ -354,10 +439,17 @@ def render_no_data_editorial(facts: dict) -> str:
     )
 
 
-def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> dict:
+def draft_state(
+    conn: sqlite3.Connection, client, state: str, out_dir: str, *, backend: str = "cli"
+) -> dict:
     """Generate, verify, and write one state's draft.
 
-    Returns a report rather than raising on a failed verification: a 51-state
+    `backend` is "cli" (shell out to the local `claude` login — no API key) or
+    "api" (the Anthropic SDK, needs credentials but sends far less context).
+    The verification step is identical either way: that is the whole point of
+    keeping facts, prose and checking separate.
+
+    Returns a report rather than raising on a failed verification: a 52-state
     run should surface every bad draft at the end, not stop at the first.
     """
     facts = state_facts(conn, state)
@@ -370,7 +462,10 @@ def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str) -> d
         text = render_no_data_editorial(facts)
         bad_numbers, bad_districts, templated = [], [], True
     else:
-        text = generate_state_editorial(client, facts)
+        text = (
+            generate_via_cli(facts) if backend == "cli"
+            else generate_state_editorial(client, facts)
+        )
         bad_numbers = verify_draft(text, facts)
         bad_districts = verify_district_names(text, facts, conn)
         templated = False

@@ -175,3 +175,16 @@ def test_draft_state_makes_no_api_call_for_a_no_data_state(tmp_path):
         assert not r["path"].endswith(".REJECTED")
     finally:
         conn.close()
+
+
+def test_district_counts_are_labelled_as_scored_set_not_total_schools():
+    """geo_rankings.n_schools counts schools in the SCORING FRAME, not every
+    school in the district (Clark County NV: 373 vs 386). The first real NV
+    draft read the bare number as a school count and wrote "Clark County holds
+    373 of the state's 769 schools" — comparing a frame count against a full
+    count. Every figure was real, so the verifier passed it. The fix is the
+    label, not the checker: a semantically-wrong-but-numerically-clean sentence
+    is exactly what verify_draft cannot catch."""
+    prompt = editorial.build_user_prompt(FACTS)
+    assert "scored set" in prompt
+    assert "do not" in prompt.lower() and "holds N of the state" in prompt

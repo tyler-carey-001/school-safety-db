@@ -241,3 +241,29 @@ def test_prompt_bans_the_observed_opening_convergence():
     assert "read as a set" in prompt
     # And the structural fix from the same sweep: WA led with its <h2>.
     assert "Never lead with the <h2>" in prompt
+
+
+def test_state_facts_counts_all_schools_not_just_scored_ones():
+    """The state page chip and the editorial prose must agree. geo_rankings
+    .n_schools counts schools with a scores row (NV: 732); state_facts counts
+    every public school (769). Publishing the editorial surfaced that as a
+    visible self-contradiction on 52 of 57 state pages, so render_state_page
+    now takes the true count. This asserts which basis state_facts uses."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA_PATH.read_text())
+    # Two schools, only one with a scores row.
+    for i, sid in enumerate(("320048000001", "320048000002")):
+        conn.execute(
+            "INSERT INTO schools (nces_school_id, nces_lea_id, name, district_name, state) "
+            "VALUES (?, '3200480', 'S', 'D', 'NV')", (sid,))
+    conn.execute(
+        "INSERT INTO scores (nces_school_id, school_year, scoreable, transparency_grade, "
+        "total_incidents) VALUES ('320048000001', '2021-22', 1, 'A', 5)")
+    conn.commit()
+    try:
+        facts = editorial.state_facts(conn, "NV")
+        assert facts["n_schools"] == 2, "must count all schools, not only scored ones"
+        assert facts["n_scored"] == 1
+    finally:
+        conn.close()

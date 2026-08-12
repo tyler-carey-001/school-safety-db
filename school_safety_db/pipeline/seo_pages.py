@@ -42,6 +42,12 @@ from school_safety_db.pipeline.static_pages import (
     state_url,
 )
 
+# Last time the hand-written page copy (/methodology, /limitations, the
+# homepage intro) actually changed. Bump this when you edit that copy — it is
+# the `lastmod` those pages advertise. Deliberately manual: a date derived from
+# the deploy would re-date unchanged content on every run.
+STATIC_CONTENT_CHANGED = "2026-08-11"
+
 SHARD_SIZE = 40_000  # sitemap protocol caps a file at 50K URLs; stay under
 
 
@@ -374,9 +380,18 @@ def _district_slug_for(state: str, lea_id: str) -> str:
 # ----------------------------------------------------------- state pages ----
 
 def render_state_page(state: str, geo: dict | None, cities: list, districts: list,
-                      all_cities: list, all_districts: list, year: str) -> str:
+                      all_cities: list, all_districts: list, year: str,
+                      editorial: str = "", total_schools: int | None = None) -> str:
     st_full = state_name(state)
-    n_schools = geo["n_schools"] if geo else sum(c["n_schools"] for c in cities)
+    # `geo_rankings.n_schools` counts schools with a SCORES ROW (Nevada: 732),
+    # not every public school in the state (769). A chip labelled "SCHOOLS"
+    # has to mean all of them, or it contradicts the editorial prose on the
+    # same page — which it did on 52 of 57 states until this was passed in.
+    # Same root confusion as the Clark County scored-set error.
+    n_schools = (
+        total_schools if total_schools is not None
+        else (geo["n_schools"] if geo else sum(c["n_schools"] for c in cities))
+    )
     n_scoreable = geo["n_scoreable"] if geo else 0
 
     title = f"{st_full} School Safety Rankings by City & District | {SITE_NAME}"
@@ -454,6 +469,12 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     <tbody>{district_rows(districts)}</tbody></table>
   </section>"""
 
+    # Reviewed editorial fragment, if one exists for this state. Loaded from
+    # disk by generate_geo_pages rather than generated here — the drafting
+    # pipeline (pipeline/editorial.py) is deliberately a separate, reviewed
+    # step, so page generation only ever reads what a human left in place.
+    editorial_section = f"<section>{editorial}</section>" if editorial.strip() else ""
+
     body = f"""
   <div class="crumbs"><a href="/states">All states</a> › {_e(st_full)}</div>
   <h1>{_e(st_full)} school safety</h1>
@@ -464,6 +485,7 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     <div class="chip"><b>{n_scoreable:,}</b><span>WITH TRUSTED DATA</span></div>
     <div class="chip"><b>{len(cities)}</b><span>RANKED CITIES</span></div>
   </div>
+  {editorial_section}
   {ranked_cities_section}
   {districts_section}
   <section>
@@ -1041,6 +1063,116 @@ def render_rankings_index(counts: dict, year: str) -> str:
     )
 
 
+def render_collection_index(kind: str, per_state: list, year: str) -> str:
+    """A real page at /districts and /cities.
+
+    These paths used to 301 into the generated directory and then 403, because
+    `try_files $uri/` matched `districts/` and autoindex is off. The nginx fix
+    makes a bare collection path 404; this makes it a useful page instead —
+    and it is a second crawl entry into ~18K district and ~18K city pages.
+    """
+    label = "school districts" if kind == "districts" else "cities"
+    rows = "".join(
+        f'<tr><td><a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">'
+        f'{_e(state_name(st))}</a></td>'
+        f'<td style="text-align:right;">{n:,}</td></tr>'
+        for st, n in per_state
+    )
+    total = sum(n for _, n in per_state)
+    body = f"""
+  <div class="crumbs"><a href="/">Home</a> › {_e(label.title())}</div>
+  <h1>Every US {_e(label[:-1] if label.endswith('s') else label)} with school safety data</h1>
+  <p style="font-size:14.5px;line-height:1.6;max-width:65ch;">We publish a page for each of
+  the {total:,} {_e(label)} that contain at least one public school in the {_e(year)} federal
+  collection — including the ones we cannot rank, which show what their schools did and
+  didn't report instead of a percentile.</p>
+  <section>
+    <h2>By state</h2>
+    <table><thead><tr><th>STATE</th>
+    <th style="text-align:right;">{_e(label.upper())}</th></tr></thead>
+    <tbody>{rows}</tbody></table>
+  </section>
+"""
+    return _page(
+        f"All US {label.title()} — School Safety Data | {SITE_NAME}",
+        f"Browse school safety data for every US {label[:-1]} with public schools, "
+        f"built from the federal Civil Rights Data Collection.",
+        f"/{kind}", body,
+        extra_head=_ld_script(breadcrumb_ld([
+            ("Home", f"{BASE_URL}/"), (label.title(), f"{BASE_URL}/{kind}"),
+        ])),
+    )
+
+
+def render_affordable_safe_guide(rows: list, year: str) -> str:
+    """The Affordable & Safe guide, pre-rendered.
+
+    Was SPA-only, and that broke visibly once the homepage got pre-rendered
+    content injected into `dist/index.html` — which is *also* nginx's SPA
+    fallback target. Every SPA-only route therefore served the homepage's
+    body, so /guide/affordable-safe-schools dead-ended on the homepage for
+    anyone (and any crawler) that didn't get React mounted. Pre-rendering it
+    removes the dependency entirely, the same fix applied to /rankings.
+    """
+    trs = "".join(
+        f'<tr><td style="color:{COLORS["mutedSolid"]};">{i}</td>'
+        f'<td><a href="{city_url(r["state"], _slug_for(r["state"], r["geo_key"]))}" '
+        f'style="font-weight:600;text-decoration:none;">{_e(pretty_city(r["display_name"]))}</a></td>'
+        f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(r["state"])}</td>'
+        f'<td style="text-align:right;">{round(r["percentile_rank"])}</td>'
+        f'<td style="text-align:right;">{_money(r["zhvi_latest"])}</td>'
+        f'<td style="text-align:right;color:{COLORS["mutedSolid"]};">'
+        f'{r["n_scoreable"]} of {r["n_schools"]}</td></tr>'
+        for i, r in enumerate(rows, 1)
+    )
+    table = (
+        '<table><thead><tr><th>#</th><th>CITY</th><th>STATE</th>'
+        '<th style="text-align:right;">SAFETY PCTL</th>'
+        '<th style="text-align:right;">TYPICAL HOME VALUE</th>'
+        '<th style="text-align:right;">SCHOOLS SCORED</th></tr></thead>'
+        f"<tbody>{trs}</tbody></table>"
+    ) if rows else (
+        '<div class="note">No cities currently clear both filters. A city needs at '
+        'least 5 schools with reporting we can score AND a Zillow home-value match.</div>'
+    )
+
+    body = f"""
+  <div class="crumbs"><a href="/">Home</a> › Affordable &amp; Safe</div>
+  <h1>Affordable and safe: cities in the cheapest quartile with the safest schools</h1>
+  <p style="font-size:14.5px;line-height:1.6;max-width:65ch;">This is a filter, not a
+  blended score. We take the cities in the cheapest 25% by Zillow's typical home value,
+  then rank <em>those</em> by school safety percentile. Combining price and safety into
+  one number would hide the trade-off you are actually trying to see, so we don't.</p>
+  <p style="font-size:13px;color:{COLORS['mutedSolid']};margin:0;">Safety percentile is
+  against all ranked U.S. cities, from the {_e(year)} federal collection · a city appears
+  only when at least 5 of its schools have reporting complete enough to score.</p>
+  <section>
+    <h2>{len(rows)} cities in the cheapest quartile, safest first</h2>
+    {table}
+  </section>
+  <section>
+    <h2>How to read this</h2>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">A high safety percentile here
+    means the schools in that city reported fewer serious incidents per 1,000 students than
+    most ranked cities — as reported. It is not a prediction, and it says nothing about a
+    school we could not score. Home value is Zillow's ZHVI for the city, not a school-zone
+    figure, so a cheap city can still contain expensive attendance zones.</p>
+    <p style="font-size:14px;line-height:1.6;margin:0;">See <a href="/methodology">how we
+    score</a> and <a href="/limitations">what this data can't tell you</a>.</p>
+  </section>
+"""
+    return _page(
+        f"Affordable &amp; Safe — Cheapest Cities With the Safest Schools | {SITE_NAME}",
+        "Cities in the cheapest quartile by typical home value, ranked by school safety "
+        "from federal incident data. A filter, not a blended score.",
+        "/guide/affordable-safe-schools", body,
+        extra_head=_ld_script(breadcrumb_ld([
+            ("Home", f"{BASE_URL}/"),
+            ("Affordable & Safe", f"{BASE_URL}/guide/affordable-safe-schools"),
+        ])),
+    )
+
+
 def render_404_page() -> str:
     """The target of nginx's `error_page 404`.
 
@@ -1201,6 +1333,33 @@ def inject_home_content(dist_dir: str, state_codes: list[str], n_schools: int, y
     return True
 
 
+EDITORIAL_DIR = "data/editorial_published"
+
+
+def load_editorials(directory: str = EDITORIAL_DIR) -> dict:
+    """Reviewed per-state editorial fragments, keyed by state code.
+
+    Deliberately reads from a *published* directory that is separate from the
+    drafts `draft-editorial` writes. Promoting a draft is an explicit copy —
+    page generation can never pick up unreviewed model output just because it
+    happens to be on disk, which is the property `/limitations` implicitly
+    promises a reader.
+
+    A missing directory or a missing state is not an error: that state's page
+    renders as it did before, so publishing is per-state and reversible.
+    """
+    published: dict = {}
+    if not os.path.isdir(directory):
+        return published
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".html"):
+            continue
+        code = name[:-5].upper()
+        with open(os.path.join(directory, name), encoding="utf-8") as f:
+            published[code] = f.read().strip()
+    return published
+
+
 # ------------------------------------------------------------- generation ----
 
 def generate_geo_pages(conn, dist_dir: str) -> dict:
@@ -1317,6 +1476,16 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         districts_written += 1
 
     # ---- state pages ----
+    # Editorial fragments are OPTIONAL and read from disk. A state without one
+    # renders exactly as before, so publishing is per-state and reversible:
+    # delete the file, regenerate, and the page is back to tables only.
+    editorials = load_editorials()
+    # True per-state school counts, so the page chip agrees with the editorial.
+    school_counts = {
+        r[0]: r[1] for r in conn.execute(
+            "SELECT state, COUNT(*) FROM schools WHERE state IS NOT NULL GROUP BY state")
+    }
+
     # Ranked states drive the /states index (it's a leaderboard), but the set of
     # state PAGES comes from `state_page_keys` — every state with schools,
     # whether or not it has enough scoreable ones to rank. Sourcing pages from
@@ -1368,7 +1537,9 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
             key=lambda t: t[0],
         )
         html_doc = render_state_page(
-            st, s, cities, districts, all_cities, all_districts, geo_year or ""
+            st, s, cities, districts, all_cities, all_districts, geo_year or "",
+            editorial=editorials.get(st, ""),
+            total_schools=school_counts.get(st),
         )
         with open(os.path.join(dist_dir, "states", f"{st.lower()}.html"), "w", encoding="utf-8") as f:
             f.write(html_doc)
@@ -1416,6 +1587,28 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
                       "w", encoding="utf-8") as f:
                 f.write(render_rankings_page(lvl_key, st, in_state, geo_year or ""))
             rankings_written += 1
+
+    for kind, counts in (
+        ("districts", [
+            (r[0], r[1]) for r in conn.execute(
+                "SELECT state, COUNT(DISTINCT nces_lea_id) FROM schools "
+                "WHERE state IS NOT NULL GROUP BY state ORDER BY state")
+        ]),
+        ("cities", [
+            (r[0], r[1]) for r in conn.execute(
+                "SELECT state, COUNT(DISTINCT UPPER(TRIM(city))) FROM schools "
+                "WHERE city IS NOT NULL AND TRIM(city) != '' GROUP BY state ORDER BY state")
+        ]),
+    ):
+        with open(os.path.join(dist_dir, f"{kind}.html"), "w", encoding="utf-8") as f:
+            f.write(render_collection_index(kind, counts, geo_year or ""))
+
+    from school_safety_db.web import queries as _q
+    os.makedirs(os.path.join(dist_dir, "guide"), exist_ok=True)
+    with open(os.path.join(dist_dir, "guide", "affordable-safe-schools.html"),
+              "w", encoding="utf-8") as f:
+        f.write(render_affordable_safe_guide(
+            _q.get_affordable_safe(conn, geo_year, None, 25, 100), geo_year or ""))
 
     with open(os.path.join(dist_dir, "limitations.html"), "w", encoding="utf-8") as f:
         f.write(render_limitations_page())
@@ -1473,7 +1666,13 @@ def _lastmods(conn) -> dict[str, str]:
     return {
         "schools": _max("SELECT MAX(computed_at) FROM scores"),
         "geo": _max("SELECT MAX(computed_at) FROM geo_rankings"),
-        "static": today,
+        # NOT date.today(). The hand-written pages (/methodology, /limitations,
+        # /) do not change on a deploy that only regenerates data pages, and
+        # re-dating them every run is the low-trust signal `lastmod` is
+        # supposed to avoid — the exact thing the original `date.today()` for
+        # ALL 120,900 URLs was doing. STATIC_CONTENT_CHANGED is bumped by hand
+        # when that copy is actually edited.
+        "static": STATIC_CONTENT_CHANGED,
     }
 
 
@@ -1519,6 +1718,11 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         # Back in the sitemap now that they are pre-rendered. PR-1 removed them
         # because they were SPA-only shells.
         (f"{BASE_URL}/rankings", lastmods["geo"]),
+        (f"{BASE_URL}/districts", lastmods["geo"]),
+        (f"{BASE_URL}/cities", lastmods["geo"]),
+        # Back in the sitemap now that it is pre-rendered rather than an
+        # SPA-only route serving the homepage's body.
+        (f"{BASE_URL}/guide/affordable-safe-schools", lastmods["geo"]),
         *(
             (f"{BASE_URL}/rankings/{lvl}", lastmods["geo"])
             for lvl in ("cities", "districts", "states")

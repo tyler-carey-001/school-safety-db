@@ -1,4 +1,4 @@
-"""Raw sqlite3 connection management (no ORM — see CLAUDE.md for why)."""
+"""Raw sqlite3 connection management (no ORM — see docs/ARCHITECTURE.md for why)."""
 
 import sqlite3
 from pathlib import Path

@@ -790,7 +790,7 @@ def get_affordable_safe(
 ) -> list[dict]:
     """Cities in the cheapest `price_percentile_max`% (of ZHVI-matched
     cities), ordered by safety percentile. Filter-then-sort, not a blended
-    score — see pipeline/rankings.py and CLAUDE.md for the rationale."""
+    score — see pipeline/rankings.py and docs/ARCHITECTURE.md for the rationale."""
     if school_year is None:
         row = conn.execute(
             "SELECT MAX(school_year) FROM geo_rankings WHERE level = 'city' AND rankable = 1"

@@ -94,7 +94,7 @@ def pretty_city(name: str) -> str:
 def city_slug_map(conn) -> dict:
     """Deterministic {(state, UPPER(TRIM(city))): url_slug} for every city that
     has at least one school. Groups exactly like pipeline/rankings.py (state +
-    upper-trimmed city — see CLAUDE.md on name collisions). Rare same-state
+    upper-trimmed city — see docs/ARCHITECTURE.md on name collisions). Rare same-state
     slug collisions ("ST. LOUIS" vs "ST LOUIS") get -2/-3 suffixes in sorted
     order, so the mapping is stable across runs. Must be the single source of
     slugs for BOTH generating city pages and linking to them from school pages."""

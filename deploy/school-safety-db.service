@@ -1,4 +1,4 @@
-# Filled in from <other-project>/deploy/multi-site-app-template.service
+# systemd unit for the API (uvicorn on 127.0.0.1:8001). See docs/OPERATIONS.md.
 #
 # Install:
 #   cp deploy/school-safety-db.service /etc/systemd/system/school-safety-db.service
@@ -11,8 +11,9 @@ After=network.target
 
 [Service]
 Type=simple
-User=www-data
-Group=www-data
+# Dedicated system user (not www-data), so a compromised nginx can't write the DB.
+User=schoolsafety
+Group=schoolsafety
 
 WorkingDirectory=/opt/school-safety-db
 

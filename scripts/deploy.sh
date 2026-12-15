@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # deploy.sh — build & deploy from the VPS dev copy to production, on the VPS.
 #
-# This replaces the Mac-side sync_to_vps.sh (retired 2026-08-02 when the VPS
-# became the primary dev machine — see CLAUDE.md "VPS-primary development").
+# Development happens on the VPS (since 2026-08-02); see docs/OPERATIONS.md.
 # Flow: test -> build SPA -> sync code+SPA to prod -> migrate the prod DB ->
 # restart the API + health-check -> regenerate static pages against the PROD
 # database. Migrations run before the restart and page generation after it;

@@ -1,6 +1,7 @@
 """Configuration management using pydantic-settings."""
 
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,9 +27,9 @@ class Settings(BaseSettings):
     def database_path(self) -> Path:
         """Resolve database_url (sqlite:/// or sqlite:////) to a filesystem path."""
         if self.database_url.startswith("sqlite:////"):
-            return Path("/" + self.database_url[len("sqlite:////"):])
+            return Path("/" + self.database_url[len("sqlite:////") :])
         if self.database_url.startswith("sqlite:///"):
-            return Path(self.database_url[len("sqlite:///"):])
+            return Path(self.database_url[len("sqlite:///") :])
         raise ValueError(f"Unsupported database_url: {self.database_url}")
 
     def ensure_directories(self) -> None:

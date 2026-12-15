@@ -136,16 +136,12 @@ def test_free_text_fields_are_html_escaped_in_the_template(sources):
     # formatter returns free text just as unsafe as what it was given.
     for field in ("name", "city", "state", "district_name", "verdict"):
         wrapped = re.compile(rf"""_e\(\s*(?:\w+\(\s*)?r\[['"]{field}['"]\]""")
-        assert wrapped.search(static), (
-            f"r[{field!r}] is never passed through _e()"
-        )
+        assert wrapped.search(static), f"r[{field!r}] is never passed through _e()"
 
     # A bare {r['name']} inside the template would render unescaped. The only
     # legitimate unwrapped uses are inside _meta_description()/structured_data,
     # whose outputs are escaped (or json-encoded) by their own callers.
-    template = static[static.index('return f"""<!doctype html>'):]
+    template = static[static.index('return f"""<!doctype html>') :]
     for field in ("name", "city", "district_name", "verdict"):
         for bare in (f"{{r['{field}']}}", f'{{r["{field}"]}}'):
-            assert bare not in template, (
-                f"r[{field!r}] interpolated into the HTML template without _e()"
-            )
+            assert bare not in template, f"r[{field!r}] interpolated into the HTML template without _e()"

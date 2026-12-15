@@ -94,7 +94,12 @@ def build(db: Path, out: Path) -> None:
         ("scores", in_ids, (), "nces_school_id, school_year"),
         ("geo_rankings", f"level='state' AND state IN ({ph_s})", states, "state"),
         ("geo_rankings", f"level='district' AND geo_key IN ({ph_l})", leas, "state, geo_key"),
-        ("geo_rankings", "level='city' AND (state, geo_key) IN (SELECT state, ck FROM temp.cities)", (), "state, geo_key"),
+        (
+            "geo_rankings",
+            "level='city' AND (state, geo_key) IN (SELECT state, ck FROM temp.cities)",
+            (),
+            "state, geo_key",
+        ),
         ("home_values_zhvi", "(state, city_norm) IN (SELECT state, ck FROM temp.cities)", (), "region_id"),
     ]:
         stmts, n = _dump(conn, table, where, params, order)

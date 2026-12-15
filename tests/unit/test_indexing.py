@@ -40,8 +40,8 @@ def conn():
         )
     for sid in ("010000100001", "010000100002"):
         c.execute(
-            "INSERT INTO school_years (nces_school_id, school_year, enrollment) "
-            "VALUES (?, '2021-22', 500)", (sid,)
+            "INSERT INTO school_years (nces_school_id, school_year, enrollment) VALUES (?, '2021-22', 500)",
+            (sid,),
         )
     c.execute(
         "INSERT INTO scores (nces_school_id, school_year, safety_score, transparency_grade, "
@@ -115,9 +115,7 @@ def test_home_injection_puts_content_inside_root_not_beside_it(tmp_path):
     discarded on hydration; content beside it would linger under the app."""
     from school_safety_db.pipeline import seo_pages
 
-    (tmp_path / "index.html").write_text(
-        '<html><head></head><body><div id="root"></div></body></html>'
-    )
+    (tmp_path / "index.html").write_text('<html><head></head><body><div id="root"></div></body></html>')
     seo_pages.inject_home_content(str(tmp_path), ["NV"], 100, "2021-22")
     out = (tmp_path / "index.html").read_text()
 
@@ -135,8 +133,6 @@ def test_state_page_keys_covers_every_state_with_schools(conn):
     assert state_page_keys(conn) == ["AL", "NV"]
 
     # NV has no geo_rankings row here at all — it must still get a page.
-    ranked = {
-        r[0] for r in conn.execute("SELECT state FROM geo_rankings WHERE level='state'")
-    }
+    ranked = {r[0] for r in conn.execute("SELECT state FROM geo_rankings WHERE level='state'")}
     assert "NV" not in ranked
     assert "NV" in state_page_keys(conn)

@@ -80,7 +80,7 @@ def _search_terms(q: str) -> list[tuple[str, str | None]]:
     while i < len(raw):
         for span in (3, 2):
             if i + span <= len(raw):
-                joined = " ".join(raw[i:i + span])
+                joined = " ".join(raw[i : i + span])
                 code = state_code_for_token(joined)
                 if code:
                     terms.append((joined, code))
@@ -141,15 +141,9 @@ def search_schools(
                 ELSE 5
             END
         """
-        rank_params = (
-            [ql, f"{ql}%", f"%{ql}%"]
-            + [f"%{text}%" for text, _ in terms]
-            + [f"%{ql}%"]
-        )
+        rank_params = [ql, f"{ql}%", f"%{ql}%"] + [f"%{text}%" for text, _ in terms] + [f"%{ql}%"]
 
-    total = conn.execute(
-        f"SELECT COUNT(*) FROM schools s WHERE {where}", where_params
-    ).fetchone()[0]
+    total = conn.execute(f"SELECT COUNT(*) FROM schools s WHERE {where}", where_params).fetchone()[0]
 
     rows = conn.execute(
         f"""
@@ -205,9 +199,7 @@ def search_schools_map(
     if not where:
         return {"markers": [], "total": 0, "plotted": 0, "truncated": False}
 
-    total = conn.execute(
-        f"SELECT COUNT(*) FROM schools s WHERE {where}", params
-    ).fetchone()[0]
+    total = conn.execute(f"SELECT COUNT(*) FROM schools s WHERE {where}", params).fetchone()[0]
 
     rows = conn.execute(
         f"""
@@ -235,9 +227,7 @@ def search_schools_map(
 
 
 def get_school(conn: sqlite3.Connection, nces_school_id: str) -> dict | None:
-    row = conn.execute(
-        "SELECT * FROM schools WHERE nces_school_id = ?", (nces_school_id,)
-    ).fetchone()
+    row = conn.execute("SELECT * FROM schools WHERE nces_school_id = ?", (nces_school_id,)).fetchone()
     if row is None:
         return None
     school = dict(row)
@@ -307,9 +297,7 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
     peers = []
     district_rank = None
     if school_year:
-        peers = get_district_peers(
-            conn, nces_school_id, school["nces_lea_id"], school_year
-        )
+        peers = get_district_peers(conn, nces_school_id, school["nces_lea_id"], school_year)
         if scores and scores.get("scoreable") and scores.get("safety_score") is not None:
             district_rank = get_district_rank(
                 conn, school["nces_lea_id"], school_year, scores["safety_score"]
@@ -442,10 +430,7 @@ class ReportCache:
     """
 
     def __init__(self, conn: sqlite3.Connection):
-        self.schools = {
-            r["nces_school_id"]: dict(r)
-            for r in conn.execute("SELECT * FROM schools")
-        }
+        self.schools = {r["nces_school_id"]: dict(r) for r in conn.execute("SELECT * FROM schools")}
 
         # Latest scored year per school, matching get_school's MAX(school_year).
         # scores_by_year holds the *same* dict objects keyed by (school, year) —
@@ -477,7 +462,8 @@ class ReportCache:
         # list is this list LEFT JOINed to its own counts, so a category the
         # school never reported still appears with count=None.
         self.categories = [
-            dict(r) for r in conn.execute(
+            dict(r)
+            for r in conn.execute(
                 "SELECT category_code, label, severity_tier, hard_to_hide "
                 "FROM incident_categories ORDER BY severity_tier DESC, label"
             )
@@ -489,7 +475,8 @@ class ReportCache:
         ):
             key = (r["nces_school_id"], r["school_year"])
             self.incidents.setdefault(key, {})[r["category_code"]] = (
-                r["count"], r["count_status"],
+                r["count"],
+                r["count_status"],
             )
 
         # The two aggregates that dominated the old cost: one GROUP BY each
@@ -547,16 +534,18 @@ class ReportCache:
             ordered = []
             for school in self._district_members.get(nces_lea_id, ()):
                 sc = self.scores_by_year.get((school["nces_school_id"], school_year))
-                ordered.append({
-                    "nces_school_id": school["nces_school_id"],
-                    "name": school["name"],
-                    "city": school["city"],
-                    "grade_low": school["grade_low"],
-                    "grade_high": school["grade_high"],
-                    "safety_score": sc["safety_score"] if sc else None,
-                    "transparency_grade": sc["transparency_grade"] if sc else None,
-                    "scoreable": sc["scoreable"] if sc else None,
-                })
+                ordered.append(
+                    {
+                        "nces_school_id": school["nces_school_id"],
+                        "name": school["name"],
+                        "city": school["city"],
+                        "grade_low": school["grade_low"],
+                        "grade_high": school["grade_high"],
+                        "safety_score": sc["safety_score"] if sc else None,
+                        "transparency_grade": sc["transparency_grade"] if sc else None,
+                        "scoreable": sc["scoreable"] if sc else None,
+                    }
+                )
             ordered.sort(key=_peer_sort_key)
             self._peers_by_district[key] = ordered
 
@@ -571,9 +560,7 @@ class ReportCache:
                 break
         return out
 
-    def _district_rank(
-        self, nces_lea_id: str, school_year: str, safety_score: float
-    ) -> dict | None:
+    def _district_rank(self, nces_lea_id: str, school_year: str, safety_score: float) -> dict | None:
         """In-memory equivalent of get_district_rank.
 
         `total` counts every scoreable school in the district-year, including
@@ -627,21 +614,21 @@ class ReportCache:
                 if bucket:
                     mix[bucket] += count or 0
                 if tier >= 1:
-                    rows.append({
-                        "label": cat["label"],
-                        "count": count,
-                        "count_status": count_status,
-                        "tier": bucket,
-                    })
+                    rows.append(
+                        {
+                            "label": cat["label"],
+                            "count": count,
+                            "count_status": count_status,
+                            "tier": bucket,
+                        }
+                    )
             district_avg = self.district_avg.get((school["nces_lea_id"], school_year))
             state_avg = self.state_avg.get((school["state"], school_year))
 
         peers = []
         district_rank = None
         if school_year:
-            peers = self._district_peers(
-                nces_school_id, school["nces_lea_id"], school_year
-            )
+            peers = self._district_peers(nces_school_id, school["nces_lea_id"], school_year)
             if scores and scores.get("scoreable") and scores.get("safety_score") is not None:
                 district_rank = self._district_rank(
                     school["nces_lea_id"], school_year, scores["safety_score"]
@@ -826,12 +813,8 @@ def get_affordable_safe(
 
 def get_stats(conn: sqlite3.Connection) -> dict:
     schools = conn.execute("SELECT COUNT(*) FROM schools").fetchone()[0]
-    scored = conn.execute(
-        "SELECT COUNT(*) FROM scores WHERE scoreable = 1"
-    ).fetchone()[0]
-    insufficient = conn.execute(
-        "SELECT COUNT(*) FROM scores WHERE scoreable = 0"
-    ).fetchone()[0]
+    scored = conn.execute("SELECT COUNT(*) FROM scores WHERE scoreable = 1").fetchone()[0]
+    insufficient = conn.execute("SELECT COUNT(*) FROM scores WHERE scoreable = 0").fetchone()[0]
     incidents = conn.execute("SELECT COUNT(*) FROM incidents").fetchone()[0]
     return {
         "schools": schools,

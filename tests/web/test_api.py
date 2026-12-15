@@ -3,15 +3,31 @@ from school_safety_db.pipeline import ccd
 
 def _seed_one_school(get_conn):
     conn = get_conn()
-    ccd.upsert_schools(conn, [{
-        "nces_school_id": "010000100001", "nces_lea_id": "0100001", "name": "Lakeview High",
-        "district_name": "Test District", "state": "FL", "city": "Tampa", "address": None,
-        "zip": None, "latitude": None, "longitude": None, "grade_low": "09", "grade_high": "12",
-        "school_type": "Regular", "is_charter": False, "is_magnet": False,
-    }])
-    ccd.upsert_school_years(conn, [
-        {"nces_school_id": "010000100001", "school_year": "2021-22", "enrollment": 1000}
-    ])
+    ccd.upsert_schools(
+        conn,
+        [
+            {
+                "nces_school_id": "010000100001",
+                "nces_lea_id": "0100001",
+                "name": "Lakeview High",
+                "district_name": "Test District",
+                "state": "FL",
+                "city": "Tampa",
+                "address": None,
+                "zip": None,
+                "latitude": None,
+                "longitude": None,
+                "grade_low": "09",
+                "grade_high": "12",
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+        ],
+    )
+    ccd.upsert_school_years(
+        conn, [{"nces_school_id": "010000100001", "school_year": "2021-22", "enrollment": 1000}]
+    )
     conn.execute(
         "INSERT INTO scores (nces_school_id, school_year, serious_per_1k, moderate_per_1k, "
         "total_incidents, serious_share, safety_score, transparency_grade, scoreable, flags, method_version) "
@@ -26,7 +42,10 @@ def test_stats_empty_db(api_client):
     resp = client.get("/api/stats")
     assert resp.status_code == 200
     assert resp.json() == {
-        "schools": 0, "scored_schools": 0, "insufficient_data_schools": 0, "incident_rows": 0,
+        "schools": 0,
+        "scored_schools": 0,
+        "insufficient_data_schools": 0,
+        "incident_rows": 0,
     }
 
 
@@ -61,22 +80,46 @@ def _seed_washoe_district(get_conn, n_filler=40):
     SILVER LAKE ELEMENTARY (late in the alphabet) looked like it didn't exist.
     """
     conn = get_conn()
-    rows = [{
-        "nces_school_id": "320048000367", "nces_lea_id": "3200480",
-        "name": "SILVER LAKE ELEMENTARY", "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
-        "state": "NV", "city": "RENO", "address": None, "zip": None,
-        "latitude": None, "longitude": None, "grade_low": "PK", "grade_high": "05",
-        "school_type": "Regular", "is_charter": False, "is_magnet": False,
-    }]
+    rows = [
+        {
+            "nces_school_id": "320048000367",
+            "nces_lea_id": "3200480",
+            "name": "SILVER LAKE ELEMENTARY",
+            "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
+            "state": "NV",
+            "city": "RENO",
+            "address": None,
+            "zip": None,
+            "latitude": None,
+            "longitude": None,
+            "grade_low": "PK",
+            "grade_high": "05",
+            "school_type": "Regular",
+            "is_charter": False,
+            "is_magnet": False,
+        }
+    ]
     # Filler names all sort before "SILVER LAKE ELEMENTARY".
     for i in range(n_filler):
-        rows.append({
-            "nces_school_id": f"3200480{i:05d}", "nces_lea_id": "3200480",
-            "name": f"ACADEMY {i:03d}", "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
-            "state": "NV", "city": "RENO", "address": None, "zip": None,
-            "latitude": None, "longitude": None, "grade_low": "KG", "grade_high": "05",
-            "school_type": "Regular", "is_charter": False, "is_magnet": False,
-        })
+        rows.append(
+            {
+                "nces_school_id": f"3200480{i:05d}",
+                "nces_lea_id": "3200480",
+                "name": f"ACADEMY {i:03d}",
+                "district_name": "WASHOE COUNTY SCHOOL DISTRICT",
+                "state": "NV",
+                "city": "RENO",
+                "address": None,
+                "zip": None,
+                "latitude": None,
+                "longitude": None,
+                "grade_low": "KG",
+                "grade_high": "05",
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+        )
     ccd.upsert_schools(conn, rows)
     conn.commit()
     conn.close()
@@ -96,9 +139,7 @@ def test_district_search_reports_total_and_paginates(api_client):
     assert len(body["results"]) == 25
     assert body["has_more"] is True
 
-    page2 = client.get(
-        "/api/schools/search", params={"q": "Washoe County", "limit": 25, "offset": 25}
-    ).json()
+    page2 = client.get("/api/schools/search", params={"q": "Washoe County", "limit": 25, "offset": 25}).json()
     ids = [r["nces_school_id"] for r in body["results"] + page2["results"]]
     assert len(ids) == len(set(ids)), "pages must not overlap"
     assert "320048000367" in ids, "target school must be reachable by paging"
@@ -110,8 +151,12 @@ def test_search_finds_school_by_name_and_city_tokens(api_client):
 
     # No single column contains this whole string — the old single-LIKE
     # search returned zero results for it.
-    for q in ["silver lake elementary reno", "Silver Lake Elementary, Reno",
-              "silver lake elementary nevada", "reno silver lake"]:
+    for q in [
+        "silver lake elementary reno",
+        "Silver Lake Elementary, Reno",
+        "silver lake elementary nevada",
+        "reno silver lake",
+    ]:
         results = client.get("/api/schools/search", params={"q": q}).json()["results"]
         assert [r["nces_school_id"] for r in results][:1] == ["320048000367"], q
 
@@ -147,13 +192,29 @@ def _seed_levels_and_scores(get_conn):
         ("320048000004", "DELTA K12", "KG", "12", None, 0, 39.7, -119.7),
         ("320048000005", "ECHO UNGRADED", "UG", "UG", 90.0, 1, 39.8, -119.6),
     ]
-    ccd.upsert_schools(conn, [{
-        "nces_school_id": i, "nces_lea_id": "3200480", "name": n,
-        "district_name": "TESTVILLE DISTRICT", "state": "NV", "city": "TESTVILLE",
-        "address": None, "zip": None, "latitude": lat, "longitude": lng,
-        "grade_low": lo, "grade_high": hi, "school_type": "Regular",
-        "is_charter": False, "is_magnet": False,
-    } for i, n, lo, hi, _s, _sc, lat, lng in spec])
+    ccd.upsert_schools(
+        conn,
+        [
+            {
+                "nces_school_id": i,
+                "nces_lea_id": "3200480",
+                "name": n,
+                "district_name": "TESTVILLE DISTRICT",
+                "state": "NV",
+                "city": "TESTVILLE",
+                "address": None,
+                "zip": None,
+                "latitude": lat,
+                "longitude": lng,
+                "grade_low": lo,
+                "grade_high": hi,
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+            for i, n, lo, hi, _s, _sc, lat, lng in spec
+        ],
+    )
     for i, _n, _lo, _hi, score, scoreable, _lat, _lng in spec:
         conn.execute(
             "INSERT INTO scores (nces_school_id, school_year, safety_score, "
@@ -173,9 +234,7 @@ def test_level_filter_uses_serves_this_level_semantics(api_client):
     _seed_levels_and_scores(get_conn)
 
     def ids_for(level):
-        return set(_ids(client.get(
-            "/api/schools/search", params={"q": "Testville", "level": level}
-        ).json()))
+        return set(_ids(client.get("/api/schools/search", params={"q": "Testville", "level": level}).json()))
 
     # DELTA K12 spans all three, so it must appear under every filter — the
     # point of "serves this level" over one-bucket-per-school.
@@ -190,9 +249,7 @@ def test_level_filter_uses_serves_this_level_semantics(api_client):
 def test_unknown_level_and_sort_degrade_instead_of_erroring(api_client):
     client, get_conn = api_client
     _seed_levels_and_scores(get_conn)
-    resp = client.get(
-        "/api/schools/search", params={"q": "Testville", "level": "bogus", "sort": "bogus"}
-    )
+    resp = client.get("/api/schools/search", params={"q": "Testville", "level": "bogus", "sort": "bogus"})
     assert resp.status_code == 200
     assert resp.json()["total"] == 5  # falls back to unfiltered / relevance
 
@@ -201,10 +258,8 @@ def test_sort_by_safety_puts_unscored_last_in_both_directions(api_client):
     client, get_conn = api_client
     _seed_levels_and_scores(get_conn)
 
-    safest = _ids(client.get(
-        "/api/schools/search", params={"q": "Testville", "sort": "safest"}).json())
-    least = _ids(client.get(
-        "/api/schools/search", params={"q": "Testville", "sort": "least_safe"}).json())
+    safest = _ids(client.get("/api/schools/search", params={"q": "Testville", "sort": "safest"}).json())
+    least = _ids(client.get("/api/schools/search", params={"q": "Testville", "sort": "least_safe"}).json())
 
     assert safest[:4] == ["320048000005", "320048000002", "320048000003", "320048000001"]
     assert least[:4] == ["320048000001", "320048000003", "320048000002", "320048000005"]
@@ -238,9 +293,7 @@ def test_map_respects_level_filter(api_client):
     client, get_conn = api_client
     _seed_levels_and_scores(get_conn)
 
-    body = client.get(
-        "/api/schools/search/map", params={"q": "Testville", "level": "elementary"}
-    ).json()
+    body = client.get("/api/schools/search/map", params={"q": "Testville", "level": "elementary"}).json()
     assert {m["nces_school_id"] for m in body["markers"]} == {"320048000001", "320048000004"}
 
 
@@ -271,13 +324,37 @@ def _seed_geo_rankings(get_conn):
         ("city", "OH", "CHEAPSAFE", "Cheapsafe", 10, 8, 2.0, 95.0, 1, 80000.0, 98.0),
         ("state", "TX", "", "TX", 1100, 950, 6.0, 70.0, 1, None, None),
     ]
-    for level, state, geo_key, display_name, n_schools, n_scoreable, avg_rate, pct, rankable, zhvi, aff_pct in rows:
+    for (
+        level,
+        state,
+        geo_key,
+        display_name,
+        n_schools,
+        n_scoreable,
+        avg_rate,
+        pct,
+        rankable,
+        zhvi,
+        aff_pct,
+    ) in rows:
         conn.execute(
             "INSERT INTO geo_rankings (level, school_year, state, geo_key, display_name, "
             "n_schools, n_scoreable, avg_serious_per_1k, percentile_rank, rankable, "
             "zhvi_latest, zhvi_month, affordability_percentile, method_version) "
             "VALUES (?, '2021-22', ?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-06-30', ?, 'rankings-0.1.0')",
-            (level, state, geo_key, display_name, n_schools, n_scoreable, avg_rate, pct, rankable, zhvi, aff_pct),
+            (
+                level,
+                state,
+                geo_key,
+                display_name,
+                n_schools,
+                n_scoreable,
+                avg_rate,
+                pct,
+                rankable,
+                zhvi,
+                aff_pct,
+            ),
         )
     conn.commit()
     conn.close()
@@ -326,12 +403,28 @@ def test_affordable_safe_filters_by_price_band_and_sorts_by_safety(api_client):
 def test_non_scoreable_school_never_returns_a_fabricated_score(api_client):
     client, get_conn = api_client
     conn = get_conn()
-    ccd.upsert_schools(conn, [{
-        "nces_school_id": "020000200001", "nces_lea_id": "0200002", "name": "Silent High",
-        "district_name": "Bayfront Unified", "state": "FL", "city": "Tampa", "address": None,
-        "zip": None, "latitude": None, "longitude": None, "grade_low": "09", "grade_high": "12",
-        "school_type": "Regular", "is_charter": False, "is_magnet": False,
-    }])
+    ccd.upsert_schools(
+        conn,
+        [
+            {
+                "nces_school_id": "020000200001",
+                "nces_lea_id": "0200002",
+                "name": "Silent High",
+                "district_name": "Bayfront Unified",
+                "state": "FL",
+                "city": "Tampa",
+                "address": None,
+                "zip": None,
+                "latitude": None,
+                "longitude": None,
+                "grade_low": "09",
+                "grade_high": "12",
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+        ],
+    )
     conn.execute(
         "INSERT INTO scores (nces_school_id, school_year, serious_per_1k, moderate_per_1k, "
         "total_incidents, serious_share, safety_score, transparency_grade, scoreable, flags, method_version) "

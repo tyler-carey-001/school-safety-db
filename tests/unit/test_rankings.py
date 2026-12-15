@@ -8,6 +8,7 @@ from school_safety_db.pipeline.rankings import (
     compute_state_rankings,
 )
 
+
 # Three fictional districts in the same state with known relative rates —
 # district A is clearly safest (lowest serious_per_1k), C is clearly least
 # safe. Each has >= 5 scoreable schools so all are rankable at the default
@@ -15,8 +16,8 @@ from school_safety_db.pipeline.rankings import (
 def _synthetic_schools():
     rows = []
     specs = [
-        ("LEA_A", "District A", "Alpha City", 1.0, 6),   # safest
-        ("LEA_B", "District B", "Beta City", 5.0, 6),    # middle
+        ("LEA_A", "District A", "Alpha City", 1.0, 6),  # safest
+        ("LEA_B", "District B", "Beta City", 5.0, 6),  # middle
         ("LEA_C", "District C", "Gamma City", 20.0, 6),  # least safe
     ]
     i = 0
@@ -84,17 +85,38 @@ def test_min_scoreable_boundary_flips_rankable():
 def test_city_grouping_normalizes_case_and_keys_on_state():
     rows = []
     # Same city, inconsistent casing, same state -> must collapse to one group.
-    for i, (city, rate) in enumerate([("Springfield", 2.0), ("SPRINGFIELD", 2.0), ("springfield", 2.0),
-                                        ("Springfield", 2.0), ("Springfield", 2.0)]):
-        rows.append({
-            "nces_school_id": f"{i:012d}", "nces_lea_id": "LEA_X", "district_name": "X",
-            "state": "IL", "city": city, "serious_per_1k": rate, "scoreable": 1,
-        })
+    for i, (city, rate) in enumerate(
+        [
+            ("Springfield", 2.0),
+            ("SPRINGFIELD", 2.0),
+            ("springfield", 2.0),
+            ("Springfield", 2.0),
+            ("Springfield", 2.0),
+        ]
+    ):
+        rows.append(
+            {
+                "nces_school_id": f"{i:012d}",
+                "nces_lea_id": "LEA_X",
+                "district_name": "X",
+                "state": "IL",
+                "city": city,
+                "serious_per_1k": rate,
+                "scoreable": 1,
+            }
+        )
     # A same-named city in a DIFFERENT state must NOT be merged in.
-    rows.append({
-        "nces_school_id": "999999999999", "nces_lea_id": "LEA_Y", "district_name": "Y",
-        "state": "MO", "city": "Springfield", "serious_per_1k": 99.0, "scoreable": 1,
-    })
+    rows.append(
+        {
+            "nces_school_id": "999999999999",
+            "nces_lea_id": "LEA_Y",
+            "district_name": "Y",
+            "state": "MO",
+            "city": "Springfield",
+            "serious_per_1k": 99.0,
+            "scoreable": 1,
+        }
+    )
     df = pd.DataFrame(rows)
     out = compute_city_rankings(df, "2021-22", zhvi_df=None, min_scoreable=5)
 
@@ -115,17 +137,26 @@ def test_affordability_percentile_higher_means_cheaper():
     rows = []
     for i, (city, rate) in enumerate([("Cheapville", 1.0), ("Midtown", 1.0), ("Pricyburg", 1.0)]):
         for j in range(5):
-            rows.append({
-                "nces_school_id": f"{i}{j:011d}", "nces_lea_id": f"LEA_{i}", "district_name": city,
-                "state": "OH", "city": city, "serious_per_1k": rate, "scoreable": 1,
-            })
+            rows.append(
+                {
+                    "nces_school_id": f"{i}{j:011d}",
+                    "nces_lea_id": f"LEA_{i}",
+                    "district_name": city,
+                    "state": "OH",
+                    "city": city,
+                    "serious_per_1k": rate,
+                    "scoreable": 1,
+                }
+            )
     df = pd.DataFrame(rows)
 
-    zhvi_df = pd.DataFrame([
-        {"state": "OH", "city_norm": "CHEAPVILLE", "zhvi_latest": 80_000.0, "zhvi_month": "2026-06-30"},
-        {"state": "OH", "city_norm": "MIDTOWN", "zhvi_latest": 250_000.0, "zhvi_month": "2026-06-30"},
-        {"state": "OH", "city_norm": "PRICYBURG", "zhvi_latest": 900_000.0, "zhvi_month": "2026-06-30"},
-    ])
+    zhvi_df = pd.DataFrame(
+        [
+            {"state": "OH", "city_norm": "CHEAPVILLE", "zhvi_latest": 80_000.0, "zhvi_month": "2026-06-30"},
+            {"state": "OH", "city_norm": "MIDTOWN", "zhvi_latest": 250_000.0, "zhvi_month": "2026-06-30"},
+            {"state": "OH", "city_norm": "PRICYBURG", "zhvi_latest": 900_000.0, "zhvi_month": "2026-06-30"},
+        ]
+    )
 
     out = compute_city_rankings(df, "2021-22", zhvi_df, min_scoreable=5).set_index("geo_key")
     assert out.loc["CHEAPVILLE", "affordability_percentile"] > out.loc["MIDTOWN", "affordability_percentile"]
@@ -142,21 +173,45 @@ def test_compute_all_rankings_match_rate_never_exceeds_100_percent(conn):
 
     schools = []
     for i in range(6):  # 6 scoreable schools in one rankable, zhvi-matched city
-        schools.append({
-            "nces_school_id": f"{i:012d}", "nces_lea_id": "LEA_M", "name": f"School {i}",
-            "district_name": "Matched District", "state": "OH", "city": "Metroville",
-            "address": None, "zip": None, "latitude": None, "longitude": None,
-            "grade_low": "09", "grade_high": "12", "school_type": "Regular",
-            "is_charter": False, "is_magnet": False,
-        })
+        schools.append(
+            {
+                "nces_school_id": f"{i:012d}",
+                "nces_lea_id": "LEA_M",
+                "name": f"School {i}",
+                "district_name": "Matched District",
+                "state": "OH",
+                "city": "Metroville",
+                "address": None,
+                "zip": None,
+                "latitude": None,
+                "longitude": None,
+                "grade_low": "09",
+                "grade_high": "12",
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+        )
     for i in range(2):  # 2 scoreable schools -> below the rankable threshold
-        schools.append({
-            "nces_school_id": f"9{i:011d}", "nces_lea_id": "LEA_S", "name": f"Small {i}",
-            "district_name": "Small District", "state": "OH", "city": "Tinytown",
-            "address": None, "zip": None, "latitude": None, "longitude": None,
-            "grade_low": "09", "grade_high": "12", "school_type": "Regular",
-            "is_charter": False, "is_magnet": False,
-        })
+        schools.append(
+            {
+                "nces_school_id": f"9{i:011d}",
+                "nces_lea_id": "LEA_S",
+                "name": f"Small {i}",
+                "district_name": "Small District",
+                "state": "OH",
+                "city": "Tinytown",
+                "address": None,
+                "zip": None,
+                "latitude": None,
+                "longitude": None,
+                "grade_low": "09",
+                "grade_high": "12",
+                "school_type": "Regular",
+                "is_charter": False,
+                "is_magnet": False,
+            }
+        )
     ccd.upsert_schools(conn, schools)
 
     for s in schools:

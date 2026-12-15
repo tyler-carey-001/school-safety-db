@@ -66,8 +66,10 @@ def test_find_columns_sums_disability_status_buckets():
     df = _df()
     cols = find_columns(df, [r"^TOT_DISCWODIS_REF_[MF]$", r"^TOT_DISCWDIS_REF_IDEA_[MF]$"])
     assert set(cols) == {
-        "TOT_DISCWODIS_REF_M", "TOT_DISCWODIS_REF_F",
-        "TOT_DISCWDIS_REF_IDEA_M", "TOT_DISCWDIS_REF_IDEA_F",
+        "TOT_DISCWODIS_REF_M",
+        "TOT_DISCWODIS_REF_F",
+        "TOT_DISCWDIS_REF_IDEA_M",
+        "TOT_DISCWDIS_REF_IDEA_F",
     }
 
 
@@ -96,9 +98,7 @@ def test_enrollment_sums_all_sex_columns_not_just_first():
     df = _df()
     incidents, wide = normalize(df, "2021-22")
     enrollment_df = extract_enrollment(df, wide, "2021-22")
-    enrollment = enrollment_df[
-        enrollment_df["nces_school_id"] == "010000100001"
-    ]["enrollment"].iloc[0]
+    enrollment = enrollment_df[enrollment_df["nces_school_id"] == "010000100001"]["enrollment"].iloc[0]
     assert enrollment == 1000  # 500 (M) + 500 (F), not just 500
 
 

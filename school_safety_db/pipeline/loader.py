@@ -34,8 +34,7 @@ def load_incidents(conn: sqlite3.Connection, incidents_csv: str, source_id: str 
     # schema.sqlite.sql — real fuzzy matching is for a future state scraper
     # whose native IDs genuinely differ from nces_school_id.
     crosswalk_rows = [
-        (source_id, nces_id, None, nces_id, "exact_id", 1.0, 1)
-        for nces_id in df["nces_school_id"].unique()
+        (source_id, nces_id, None, nces_id, "exact_id", 1.0, 1) for nces_id in df["nces_school_id"].unique()
     ]
     conn.executemany(
         """

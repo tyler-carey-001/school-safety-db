@@ -32,10 +32,19 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "sql" / "migrations"
 
 # Tables present in the v0 schema. Used only to tell "brand-new database"
 # (needs every migration) from "predates this module" (stamp at 0).
-BASELINE_TABLES = frozenset({
-    "schools", "school_years", "sources", "incident_categories",
-    "incidents", "id_crosswalk", "scores", "home_values_zhvi", "geo_rankings",
-})
+BASELINE_TABLES = frozenset(
+    {
+        "schools",
+        "school_years",
+        "sources",
+        "incident_categories",
+        "incidents",
+        "id_crosswalk",
+        "scores",
+        "home_values_zhvi",
+        "geo_rankings",
+    }
+)
 
 _FILENAME_RE = re.compile(r"^(\d{3,})_([a-z0-9_]+)\.sql$")
 
@@ -65,14 +74,11 @@ def discover_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
             continue
         m = _FILENAME_RE.match(path.name)
         if not m:
-            raise ValueError(
-                f"Bad migration filename {path.name!r} — expected NNN_lower_snake_case.sql"
-            )
+            raise ValueError(f"Bad migration filename {path.name!r} — expected NNN_lower_snake_case.sql")
         version = int(m.group(1))
         if version in found:
             raise ValueError(
-                f"Duplicate migration version {version}: "
-                f"{found[version].path.name} and {path.name}"
+                f"Duplicate migration version {version}: {found[version].path.name} and {path.name}"
             )
         found[version] = Migration(version=version, name=m.group(2), path=path)
 
@@ -80,11 +86,7 @@ def discover_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
 
 
 def _table_names(conn: sqlite3.Connection) -> set[str]:
-    return {
-        r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table'"
-        )
-    }
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
 def _ensure_version_table(conn: sqlite3.Connection) -> None:
@@ -219,6 +221,7 @@ def current_version(conn: sqlite3.Connection) -> int:
 # Drift check
 # ----------------------------------------------------------------------
 
+
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
@@ -247,8 +250,8 @@ def schema_drift(conn: sqlite3.Connection, schema_sql: str) -> dict[str, dict]:
             actual = _columns(conn, table)
             if expected != actual:
                 drift[table] = {
-                    "missing": expected - actual,   # in schema file, not in DB
-                    "extra": actual - expected,     # in DB, not in schema file
+                    "missing": expected - actual,  # in schema file, not in DB
+                    "extra": actual - expected,  # in DB, not in schema file
                 }
         return drift
     finally:

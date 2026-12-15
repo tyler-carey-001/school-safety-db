@@ -4,7 +4,10 @@ from school_safety_db.web.queries import _search_terms
 
 def test_splits_on_whitespace_and_commas():
     assert [t for t, _ in _search_terms("Silver Lake Elementary, Reno")] == [
-        "Silver", "Lake", "Elementary", "Reno",
+        "Silver",
+        "Lake",
+        "Elementary",
+        "Reno",
     ]
 
 

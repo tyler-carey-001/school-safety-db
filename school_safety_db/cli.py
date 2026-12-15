@@ -1,14 +1,21 @@
 """Command-line interface for School Safety DB."""
 
-from typing import Optional
-
 import typer
 
 from school_safety_db import migrations
 from school_safety_db.config import settings
 from school_safety_db.database import SCHEMA_PATH, get_conn, init_db
 from school_safety_db.pipeline import (
-    ccd, crdc_process, geocode, loader, rankings, scoring, seed, seo_pages, static_pages, zhvi,
+    ccd,
+    crdc_process,
+    geocode,
+    loader,
+    rankings,
+    scoring,
+    seed,
+    seo_pages,
+    static_pages,
+    zhvi,
 )
 
 app = typer.Typer(name="school-safety-db", help="School safety incident data, normalized and scored.")
@@ -56,9 +63,10 @@ def seed_sample():
 def migrate(
     dry_run: bool = typer.Option(False, "--dry-run", help="List pending migrations without applying them"),
     check: bool = typer.Option(
-        False, "--check",
+        False,
+        "--check",
         help="Also diff this DB against a fresh one built from schema.sqlite.sql; "
-             "exit 1 on drift (a column added to the schema file with no matching migration)",
+        "exit 1 on drift (a column added to the schema file with no matching migration)",
     ),
 ):
     """Apply pending schema migrations from sql/migrations/.
@@ -111,11 +119,12 @@ def download_ccd(school_year: str = typer.Option(None, "--school-year")):
 @app.command("load-ccd")
 def load_ccd(
     directory_file: str = typer.Option(..., "--directory-file", help="CCD school directory CSV"),
-    membership_file: Optional[str] = typer.Option(
-        None, "--membership-file",
+    membership_file: str | None = typer.Option(
+        None,
+        "--membership-file",
         help="CCD student membership CSV (optional — NCES has no stable link for "
-             "this component for every year; if omitted, enrollment for school_years "
-             "falls back to whatever CRDC itself reports via load-incidents)",
+        "this component for every year; if omitted, enrollment for school_years "
+        "falls back to whatever CRDC itself reports via load-incidents)",
     ),
     school_year: str = typer.Option(None, "--school-year"),
 ):
@@ -172,21 +181,23 @@ def load_incidents(
     conn = get_conn()
     try:
         i_result = loader.load_incidents(conn, incidents_csv, source)
-        typer.echo(f"incidents: loaded {i_result['loaded']:,}, skipped {i_result['skipped_orphans']:,} orphan school IDs")
+        typer.echo(
+            f"incidents: loaded {i_result['loaded']:,}, skipped {i_result['skipped_orphans']:,} orphan school IDs"
+        )
         if i_result["orphan_ids"]:
             typer.echo(f"  sample orphans: {i_result['orphan_ids']}")
 
         s_result = loader.load_scores(conn, scores_csv)
-        typer.echo(f"scores: loaded {s_result['loaded']:,}, skipped {s_result['skipped_orphans']:,} orphan school IDs")
+        typer.echo(
+            f"scores: loaded {s_result['loaded']:,}, skipped {s_result['skipped_orphans']:,} orphan school IDs"
+        )
     finally:
         conn.close()
 
 
 @app.command("download-zhvi")
 def download_zhvi(
-    out: str = typer.Option(
-        "data/raw/zhvi/City_zhvi_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv", "--out"
-    ),
+    out: str = typer.Option("data/raw/zhvi/City_zhvi_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv", "--out"),
 ):
     """Download Zillow's City ZHVI CSV — fully scriptable, no manual step
     (unlike CCD/CRDC's dynamic portals)."""
@@ -205,7 +216,9 @@ def load_zhvi(csv: str = typer.Option(..., "--csv")):
     try:
         result = zhvi.load_zhvi_csv(csv)
         n = zhvi.upsert_home_values(conn, result["rows"])
-        typer.echo(f"Upserted {n:,} home-value rows; skipped {result['skipped_blank_value']:,} blank-value rows")
+        typer.echo(
+            f"Upserted {n:,} home-value rows; skipped {result['skipped_blank_value']:,} blank-value rows"
+        )
     finally:
         conn.close()
 
@@ -215,7 +228,8 @@ def compute_scores(
     school_year: str = typer.Option(None, "--school-year"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Compute and report without writing"),
     verify: bool = typer.Option(
-        False, "--verify",
+        False,
+        "--verify",
         help="Diff against the scores already in the DB and report per-field mismatches",
     ),
 ):
@@ -280,9 +294,13 @@ def compute_rankings(
         result = rankings.compute_all_rankings(conn, year, min_scoreable)
         for level in ("state", "district", "city"):
             r = result[level]
-            typer.echo(f"{level}: {r['rows']:,} rows, {r['rankable']:,} rankable (>= {min_scoreable} scoreable schools)")
+            typer.echo(
+                f"{level}: {r['rows']:,} rows, {r['rankable']:,} rankable (>= {min_scoreable} scoreable schools)"
+            )
         z = result["zhvi_match"]
-        typer.echo(f"zhvi match: {z['matched']:,}/{z['total_rankable_cities']:,} rankable cities ({z['match_rate']:.1f}%)")
+        typer.echo(
+            f"zhvi match: {z['matched']:,}/{z['total_rankable_cities']:,} rankable cities ({z['match_rate']:.1f}%)"
+        )
     finally:
         conn.close()
 
@@ -314,8 +332,10 @@ def generate_static_pages(
     conn = get_conn()
     try:
         result = static_pages.generate_all_school_pages(conn, out)
-        typer.echo(f"Wrote {result['pages_written']:,} static pages to {out} "
-                    f"(of {result['total_schools']:,} schools)")
+        typer.echo(
+            f"Wrote {result['pages_written']:,} static pages to {out} "
+            f"(of {result['total_schools']:,} schools)"
+        )
     finally:
         conn.close()
 
@@ -331,8 +351,10 @@ def generate_geo_pages(
     conn = get_conn()
     try:
         result = seo_pages.generate_geo_pages(conn, out)
-        typer.echo(f"Wrote {result['cities']:,} city pages, {result['states']} state pages, "
-                   f"states index and methodology page to {out}")
+        typer.echo(
+            f"Wrote {result['cities']:,} city pages, {result['states']} state pages, "
+            f"states index and methodology page to {out}"
+        )
     finally:
         conn.close()
 
@@ -363,14 +385,14 @@ def stats():
         conn.close()
 
     print(f"""
-{'=' * 45}
+{"=" * 45}
  School Safety DB — Database Statistics
-{'=' * 45}
+{"=" * 45}
 
- Schools:                  {s['schools']:,}
- Scored schools:           {s['scored_schools']:,}
- Insufficient-data schools:{s['insufficient_data_schools']:,}
- Incident rows:            {s['incident_rows']:,}
+ Schools:                  {s["schools"]:,}
+ Scored schools:           {s["scored_schools"]:,}
+ Insufficient-data schools:{s["insufficient_data_schools"]:,}
+ Incident rows:            {s["incident_rows"]:,}
 """)
 
 
@@ -378,7 +400,7 @@ def stats():
 def serve(
     port: int = typer.Option(8000, "--port", "-p"),
     host: str = typer.Option("0.0.0.0", "--host", "-h"),
-    reload: Optional[bool] = typer.Option(None, "--reload/--no-reload"),
+    reload: bool | None = typer.Option(None, "--reload/--no-reload"),
     workers: int = typer.Option(1, "--workers", "-w"),
 ):
     """Launch the FastAPI web server."""
@@ -409,12 +431,14 @@ def draft_editorial(
     state: str = typer.Option(None, "--state", help="Two-letter code; omit for every state"),
     out: str = typer.Option("data/editorial_drafts", "--out", help="Where drafts are written"),
     backend: str = typer.Option(
-        "cli", "--backend",
+        "cli",
+        "--backend",
         help="'cli' shells out to the local `claude` login (no API key); "
-             "'api' uses the Anthropic SDK (needs credentials, ~17K fewer context tokens/call)",
+        "'api' uses the Anthropic SDK (needs credentials, ~17K fewer context tokens/call)",
     ),
     dry_run: bool = typer.Option(
-        False, "--dry-run",
+        False,
+        "--dry-run",
         help="Build facts and prompts and report token/cost estimates without calling the API",
     ),
 ):
@@ -455,8 +479,7 @@ def draft_editorial(
                 typer.echo(
                     f"  {st}: {facts['n_schools']:>6,} schools, {facts['n_scored']:>6,} scored, "
                     f"{facts['doubtful_pct']:>5}% doubtful, {len(facts['safest_districts'])} districts, "
-                    f"prompt {len(prompt):>5} chars"
-                    + (f"   <-- {', '.join(note)}" if note else "")
+                    f"prompt {len(prompt):>5} chars" + (f"   <-- {', '.join(note)}" if note else "")
                 )
                 if note:
                     issues.append((st, note))

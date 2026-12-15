@@ -96,6 +96,7 @@ EXACT_FIELDS = (
 # Reading
 # ----------------------------------------------------------------------
 
+
 def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFrame:
     """Rebuild the wide (school x category) frame that scoring operates on.
 
@@ -121,9 +122,7 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
     if incidents.empty:
         return pd.DataFrame(columns=["COMBOKEY", "enrollment"])
 
-    wide = incidents.pivot(
-        index="nces_school_id", columns="category_code", values="count"
-    )
+    wide = incidents.pivot(index="nces_school_id", columns="category_code", values="count")
     wide.columns.name = None
 
     # Any category in the severity map that never got loaded must still be a
@@ -142,9 +141,9 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
     # baseline exclusion. Method 1.0.0 cannot be computed without them, which
     # is also why the legacy CRDC-frame scorer could not be kept in step — the
     # CRDC offense files contain neither.
-    directory = pd.read_sql_query(
-        "SELECT nces_school_id, name, grade_high FROM schools", conn
-    ).set_index("nces_school_id")
+    directory = pd.read_sql_query("SELECT nces_school_id, name, grade_high FROM schools", conn).set_index(
+        "nces_school_id"
+    )
 
     wide = wide.join(enrollment).join(directory)
     wide = wide.reset_index().rename(columns={"nces_school_id": "COMBOKEY"})
@@ -154,6 +153,7 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
 # ----------------------------------------------------------------------
 # Scoring — METHOD_VERSION 1.0.0 (peer-relative; see pipeline/peers.py)
 # ----------------------------------------------------------------------
+
 
 def compute_scores(
     wide: pd.DataFrame,
@@ -216,8 +216,7 @@ def compute_scores(
     )
     p_rate = (s["peer_reference_rate"] * serious_share_of_all / 1000.0).fillna(0)
     s["serious_per_1k"] = 1000 * (
-        (s["n_serious"].fillna(0) + SHRINKAGE_K * p_rate)
-        / (s["enrollment"] + SHRINKAGE_K)
+        (s["n_serious"].fillna(0) + SHRINKAGE_K * p_rate) / (s["enrollment"] + SHRINKAGE_K)
     )
     s["moderate_per_1k"] = 1000 * s["n_moderate"].fillna(0) / s["enrollment"]
 
@@ -241,16 +240,14 @@ def compute_scores(
     # record, so leaving these in the pool ranks them as the SAFEST schools in
     # the country — the precise failure this project exists to prevent, and a
     # C in the corner of the page does not undo a "97/100".
-    s["scoreable"] = (
-        (s["enrollment"] >= MIN_ENROLLMENT)
-        & s["transparency_grade"].isin(["A", "B"])
-    )
+    s["scoreable"] = (s["enrollment"] >= MIN_ENROLLMENT) & s["transparency_grade"].isin(["A", "B"])
 
     # ---- Safety score 0-100 ----
-    w = (SEVERITY_WEIGHT[3] * s["serious_per_1k"].fillna(0)
-         + SEVERITY_WEIGHT[2] * s["moderate_per_1k"].fillna(0).clip(upper=200)
-         + SEVERITY_WEIGHT[1] * (1000 * s["n_minor"].fillna(0)
-                                 / s["enrollment"]).clip(upper=200))
+    w = (
+        SEVERITY_WEIGHT[3] * s["serious_per_1k"].fillna(0)
+        + SEVERITY_WEIGHT[2] * s["moderate_per_1k"].fillna(0).clip(upper=200)
+        + SEVERITY_WEIGHT[1] * (1000 * s["n_minor"].fillna(0) / s["enrollment"]).clip(upper=200)
+    )
     # Ranked within the SCOREABLE pool only. 0.2.0 ranked over all 95,254 and
     # then NULLed the unscoreable ones, which left ~17% of the pool tied at
     # w=0 and capped the observed maximum at 91.4 instead of 100.
@@ -281,18 +278,35 @@ def compute_scores(
     # three tier rollups, NULL only if every module was missing.
     s["total_incidents"] = s[["n_serious", "n_moderate", "n_minor"]].sum(axis=1, min_count=1)
 
-    out_cols = ["COMBOKEY", "school_year", "enrollment", "n_serious", "n_moderate",
-                "n_minor", "total_incidents", "serious_share", "serious_per_1k",
-                "moderate_per_1k", "safety_score", "transparency_grade", "scoreable",
-                "flags", "method_version",
-                "peer_reference_rate", "expected_incidents", "reported_ratio",
-                "categories_reported", "peer_cohort"]
+    out_cols = [
+        "COMBOKEY",
+        "school_year",
+        "enrollment",
+        "n_serious",
+        "n_moderate",
+        "n_minor",
+        "total_incidents",
+        "serious_share",
+        "serious_per_1k",
+        "moderate_per_1k",
+        "safety_score",
+        "transparency_grade",
+        "scoreable",
+        "flags",
+        "method_version",
+        "peer_reference_rate",
+        "expected_incidents",
+        "reported_ratio",
+        "categories_reported",
+        "peer_cohort",
+    ]
     return s[out_cols].rename(columns={"COMBOKEY": "nces_school_id"})
 
 
 # ----------------------------------------------------------------------
 # Writing
 # ----------------------------------------------------------------------
+
 
 def upsert_scores(conn: sqlite3.Connection, scores: pd.DataFrame) -> int:
     """Write computed scores. Mirrors loader.load_scores' UPSERT so the two
@@ -344,6 +358,7 @@ def upsert_scores(conn: sqlite3.Connection, scores: pd.DataFrame) -> int:
 # Verification
 # ----------------------------------------------------------------------
 
+
 def verify_against_stored(
     conn: sqlite3.Connection,
     scores: pd.DataFrame,
@@ -386,10 +401,10 @@ def verify_against_stored(
             differs = (a.fillna("") != b.fillna("")).values
         result["mismatches"][field] = int(differs.sum())
 
-    scored_both = common[stored.loc[common, "safety_score"].notna()
-                         & fresh.loc[common, "safety_score"].notna()]
-    delta = (fresh.loc[scored_both, "safety_score"]
-             - stored.loc[scored_both, "safety_score"]).abs()
+    scored_both = common[
+        stored.loc[common, "safety_score"].notna() & fresh.loc[common, "safety_score"].notna()
+    ]
+    delta = (fresh.loc[scored_both, "safety_score"] - stored.loc[scored_both, "safety_score"]).abs()
     result["safety_score_drift"] = {
         "compared": len(scored_both),
         "max": float(delta.max()) if len(delta) else 0.0,
@@ -404,6 +419,7 @@ def verify_against_stored(
 # ----------------------------------------------------------------------
 # Orchestration (called from cli.py)
 # ----------------------------------------------------------------------
+
 
 def compute_and_store(
     conn: sqlite3.Connection,

@@ -39,9 +39,15 @@ BASE_URL = "https://schoolsafetyindex.com"
 # Mirrors frontend/src/styles/tokens.js — kept in sync manually since this
 # is a separate (non-JS) rendering path with no shared source of truth.
 COLORS = {
-    "paper": "#F1F4F2", "card": "#FFFFFF", "ink": "#1B2A2F",
-    "mutedSolid": "#5F706C", "line": "#DDE5E1",
-    "safe": "#157F63", "caution": "#B8801F", "serious": "#A93A3A", "gray": "#8A9691",
+    "paper": "#F1F4F2",
+    "card": "#FFFFFF",
+    "ink": "#1B2A2F",
+    "mutedSolid": "#5F706C",
+    "line": "#DDE5E1",
+    "safe": "#157F63",
+    "caution": "#B8801F",
+    "serious": "#A93A3A",
+    "gray": "#8A9691",
 }
 MIX_COLOR = {"serious": COLORS["serious"], "moderate": COLORS["caution"], "minor": COLORS["safe"]}
 MIX_LABEL = {"serious": "Serious / violent", "moderate": "Moderate", "minor": "Minor / conduct"}
@@ -156,8 +162,7 @@ def district_slug_map(conn) -> dict:
         """
     ).fetchall()
     entries = [
-        (r["state"], r["nces_lea_id"], slugify(r["name_key"]) or f"district-{r['nces_lea_id']}")
-        for r in rows
+        (r["state"], r["nces_lea_id"], slugify(r["name_key"]) or f"district-{r['nces_lea_id']}") for r in rows
     ]
 
     # Two passes, because districts are commonly named with a trailing number
@@ -259,7 +264,7 @@ def _mix_bar_html(mix: dict) -> str:
         pct = round(100 * n / total)
         segments.append(
             f'<div style="width:{pct}%;background:{MIX_COLOR[key]};color:#fff;'
-            f'display:flex;align-items:center;justify-content:center;font-size:12.5px;'
+            f"display:flex;align-items:center;justify-content:center;font-size:12.5px;"
             f'font-weight:700;min-width:26px;">{pct}%</div>'
         )
         legend.append(
@@ -269,7 +274,7 @@ def _mix_bar_html(mix: dict) -> str:
         )
     return (
         f'<div style="display:flex;height:34px;border-radius:6px;overflow:hidden;border:1px solid {COLORS["line"]};">'
-        f'{"".join(segments)}</div>'
+        f"{''.join(segments)}</div>"
         f'<div style="margin-top:10px;">{"".join(legend)}</div>'
     )
 
@@ -329,7 +334,7 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
         rank_line = (
             f'<p style="font-size:13.5px;margin:0 0 12px;color:{COLORS["mutedSolid"]};">'
             f'{_e(r["name"])} ranks <strong style="color:{COLORS["ink"]};">#{dr["rank"]} of '
-            f'{dr["total"]}</strong> scoreable schools in this district.</p>'
+            f"{dr['total']}</strong> scoreable schools in this district.</p>"
         )
 
     trs = []
@@ -349,17 +354,17 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
         city_link = (
             f'<p style="margin:12px 0 0;font-size:13px;">'
             f'<a href="{city_url(r["state"], city_slug)}" style="font-weight:600;">'
-            f'All schools in {_e(pretty_city(r["city"]))}, {_e(r["state"])} →</a></p>'
+            f"All schools in {_e(pretty_city(r['city']))}, {_e(r['state'])} →</a></p>"
         )
 
     return f"""
-    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 10px;">Other schools in this district</h2>
       {rank_line}
       <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
-        <thead><tr style="text-align:left;color:{COLORS['mutedSolid']};font-size:11.5px;letter-spacing:0.08em;">
+        <thead><tr style="text-align:left;color:{COLORS["mutedSolid"]};font-size:11.5px;letter-spacing:0.08em;">
         <th>SCHOOL</th><th>GRADES</th><th style="text-align:right;">SCORE</th><th style="text-align:right;">GRADE</th></tr></thead>
-        <tbody>{''.join(trs)}</tbody>
+        <tbody>{"".join(trs)}</tbody>
       </table>
       {city_link}
     </section>"""
@@ -380,7 +385,7 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
         if district_slug:
             loc_bits.append(
                 f'<a href="{district_url(r["state"], district_slug)}">'
-                f'{_e(pretty_district(r["district_name"]))}</a>'
+                f"{_e(pretty_district(r['district_name']))}</a>"
             )
         else:
             loc_bits.append(_e(pretty_district(r["district_name"])))
@@ -429,7 +434,7 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
     location_section = ""
     if map_link:
         location_section = f"""
-    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Location</h2>
       <div id="school-map" style="height:260px;border-radius:8px;overflow:hidden;background:#EEF1EF;"></div>
       <p style="margin:10px 0 0;"><noscript>Enable JavaScript to see the embedded map. </noscript>{map_link}</p>
@@ -479,23 +484,25 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
     robots_meta = "" if is_indexable(r) else ROBOTS_NOINDEX + "\n"
 
     score_block = (
-        f'<div style="font-family:\'Zilla Slab\',Georgia,serif;font-size:64px;font-weight:700;'
+        f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:64px;font-weight:700;"
         f'line-height:1;color:{color};">{round(r["safety_score"]) if r["scoreable"] else "—"}</div>'
         f'<div style="font-size:11px;letter-spacing:0.12em;font-weight:700;color:{COLORS["mutedSolid"]};margin-top:4px;">'
-        f'{"SAFETY SCORE / 100" if r["scoreable"] else "INSUFFICIENT DATA"}</div>'
+        f"{'SAFETY SCORE / 100' if r['scoreable'] else 'INSUFFICIENT DATA'}</div>"
     )
 
     grade_seal = ""
     if r["transparency_grade"]:
-        seal_color = COLORS["safe"] if (r["scoreable"] and r["transparency_grade"] == "A") else (
-            COLORS["caution"] if r["scoreable"] else COLORS["gray"]
+        seal_color = (
+            COLORS["safe"]
+            if (r["scoreable"] and r["transparency_grade"] == "A")
+            else (COLORS["caution"] if r["scoreable"] else COLORS["gray"])
         )
         grade_seal = (
             f'<div style="width:92px;height:92px;border-radius:50%;border:3px double {seal_color};'
-            f'color:{seal_color};display:flex;flex-direction:column;align-items:center;justify-content:center;'
+            f"color:{seal_color};display:flex;flex-direction:column;align-items:center;justify-content:center;"
             f'flex-shrink:0;">'
-            f'<div style="font-family:\'Zilla Slab\',Georgia,serif;font-size:40px;font-weight:700;line-height:1;">'
-            f'{_e(r["transparency_grade"])}</div>'
+            f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:40px;font-weight:700;line-height:1;\">"
+            f"{_e(r['transparency_grade'])}</div>"
             f'<div style="font-size:8.5px;letter-spacing:0.14em;font-weight:700;">TRANSPARENCY</div></div>'
         )
 
@@ -517,10 +524,7 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
                 "safety either, so there's no score."
             )
         else:
-            detail = (
-                "This school's record doesn't cover enough of the federal categories to "
-                "support a score."
-            )
+            detail = "This school's record doesn't cover enough of the federal categories to support a score."
         # Fully-virtual schools have no campus, so a zero is genuine. NCES ships
         # no virtual flag we can load (school_type has only four values), so
         # this is a name match — but shipping a D/E on a cyber charter with no
@@ -529,7 +533,7 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
             detail += (
                 " <em>This looks like a fully-virtual school. With no physical campus a "
                 "zero-incident report is expected, and this flag is very likely a false "
-                "positive — see <a href=\"/limitations\">limitations</a>.</em>"
+                'positive — see <a href="/limitations">limitations</a>.</em>'
             )
         no_score_note = (
             f'<div style="background:#EEF1EF;border:1px dashed {COLORS["gray"]};border-radius:10px;'
@@ -544,19 +548,22 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
         geo_links.append(
             f'<a href="{city_url(r["state"], city_slug)}">Schools in {_e(pretty_city(r["city"]))}, {_e(r["state"])}</a>'
         )
-    geo_links.append(f'<a href="{state_url(r["state"])}">{_e(state_name(r["state"]))} school safety rankings</a>')
+    geo_links.append(
+        f'<a href="{state_url(r["state"])}">{_e(state_name(r["state"]))} school safety rankings</a>'
+    )
     geo_links.append('<a href="/methodology">How scores work</a>')
     breadcrumb_line = (
         f'<div class="no-print" style="font-size:13px;margin-bottom:18px;color:{COLORS["mutedSolid"]};">'
-        + " · ".join(geo_links) + "</div>"
+        + " · ".join(geo_links)
+        + "</div>"
     )
 
     per_k_section = ""
     if r["perK"]:
         per_k_section = f"""
-      <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+      <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
         <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Serious incidents per 1,000 students</h2>
-        {_per_k_html(r['perK'])}
+        {_per_k_html(r["perK"])}
       </section>"""
 
     return f"""<!doctype html>
@@ -579,8 +586,8 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
 {map_head_assets}
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
-  body {{ margin:0; background:{COLORS['paper']}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS['ink']}; }}
-  a {{ color:{COLORS['ink']}; }}
+  body {{ margin:0; background:{COLORS["paper"]}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS["ink"]}; }}
+  a {{ color:{COLORS["ink"]}; }}
   nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin-right:20px; }}
   /* Agents print these to hand to clients — strip chrome, keep the report. */
   @media print {{
@@ -590,43 +597,43 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
 </style>
 </head>
 <body>
-<nav style="border-bottom:1px solid {COLORS['line']};background:{COLORS['card']};padding:14px 16px;text-align:center;">
+<nav style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
   <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a><a href="/methodology">How It Works</a>
 </nav>
 <div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;">
-  <a href="/" class="no-print" style="font-size:13px;color:{COLORS['mutedSolid']};text-decoration:none;">← Back to search</a>
+  <a href="/" class="no-print" style="font-size:13px;color:{COLORS["mutedSolid"]};text-decoration:none;">← Back to search</a>
   <div style="margin-top:12px;">
-    <div style="font-size:11.5px;letter-spacing:0.16em;font-weight:700;color:{COLORS['mutedSolid']};margin-bottom:18px;">
-      SCHOOL SAFETY REPORT · {_e(r['school_year'] or 'no data yet')}
+    <div style="font-size:11.5px;letter-spacing:0.16em;font-weight:700;color:{COLORS["mutedSolid"]};margin-bottom:18px;">
+      SCHOOL SAFETY REPORT · {_e(r["school_year"] or "no data yet")}
     </div>
-    <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 4px;line-height:1.15;">{_e(r['name'])}</h1>
-    <div style="font-size:14px;color:{COLORS['mutedSolid']};margin-bottom:18px;">{subtitle}</div>
+    <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 4px;line-height:1.15;">{_e(r["name"])}</h1>
+    <div style="font-size:14px;color:{COLORS["mutedSolid"]};margin-bottom:18px;">{subtitle}</div>
 
-    <section style="background:{COLORS['card']};border-radius:10px;margin-bottom:14px;border:1px solid {COLORS['line']};
+    <section style="background:{COLORS["card"]};border-radius:10px;margin-bottom:14px;border:1px solid {COLORS["line"]};
                      border-top:5px solid {color};padding:22px 22px 20px;display:flex;gap:22px;align-items:center;flex-wrap:wrap;">
       <div style="flex-shrink:0;">{score_block}</div>
       {grade_seal}
-      <p style="flex:1 1 260px;font-size:14.5px;line-height:1.55;margin:0;">{_e(r['verdict'])}</p>
+      <p style="flex:1 1 260px;font-size:14.5px;line-height:1.55;margin:0;">{_e(r["verdict"])}</p>
     </section>
 
     {no_score_note}
 
     {location_section}
 
-    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">What kind of incidents?</h2>
-      {_mix_bar_html(r['mix'])}
+      {_mix_bar_html(r["mix"])}
     </section>
     {per_k_section}
-    <section style="background:{COLORS['card']};border:1px solid {COLORS['line']};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
+    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Reported incidents</h2>
-      {_incident_table_html(r['rows'])}
+      {_incident_table_html(r["rows"])}
     </section>
     {peers_section}
     {breadcrumb_line}
 
-    <footer style="font-size:12.5px;color:{COLORS['mutedSolid']};line-height:1.6;padding:6px 4px;">
-      <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a> ·
+    <footer style="font-size:12.5px;color:{COLORS["mutedSolid"]};line-height:1.6;padding:6px 4px;">
+      <strong style="color:{COLORS["ink"]};"><a href="/methodology">How we score</a> ·
       <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents
       (weapons, assaults, arrests, law-enforcement referrals) most heavily, normalize per 1,000 students, and shrink
       small-school rates toward the rate of similar-sized schools. The transparency grade is separate: it measures
@@ -660,9 +667,7 @@ def generate_all_school_pages(conn, out_dir: str, progress_every: int = 10_000) 
     ids = cache.school_ids()
     slugs = city_slug_map(conn)
     dslugs = district_slug_map(conn)
-    lea_by_school = {
-        r[0]: r[1] for r in conn.execute("SELECT nces_school_id, nces_lea_id FROM schools")
-    }
+    lea_by_school = {r[0]: r[1] for r in conn.execute("SELECT nces_school_id, nces_lea_id FROM schools")}
 
     written = 0
     for i, nces_id in enumerate(ids, 1):

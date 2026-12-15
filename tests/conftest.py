@@ -29,21 +29,46 @@ def seeded_schools(conn):
 
     schools = [
         {
-            "nces_school_id": "010000100001", "nces_lea_id": "0100001", "name": "Reporter High",
-            "district_name": "Test District", "state": "FL", "city": "Tampa", "address": None,
-            "zip": None, "latitude": None, "longitude": None, "grade_low": "09", "grade_high": "12",
-            "school_type": "Regular", "is_charter": False, "is_magnet": False,
+            "nces_school_id": "010000100001",
+            "nces_lea_id": "0100001",
+            "name": "Reporter High",
+            "district_name": "Test District",
+            "state": "FL",
+            "city": "Tampa",
+            "address": None,
+            "zip": None,
+            "latitude": None,
+            "longitude": None,
+            "grade_low": "09",
+            "grade_high": "12",
+            "school_type": "Regular",
+            "is_charter": False,
+            "is_magnet": False,
         },
         {
-            "nces_school_id": "010000100002", "nces_lea_id": "0100001", "name": "Silent High",
-            "district_name": "Test District", "state": "FL", "city": "Tampa", "address": None,
-            "zip": None, "latitude": None, "longitude": None, "grade_low": "09", "grade_high": "12",
-            "school_type": "Regular", "is_charter": False, "is_magnet": False,
+            "nces_school_id": "010000100002",
+            "nces_lea_id": "0100001",
+            "name": "Silent High",
+            "district_name": "Test District",
+            "state": "FL",
+            "city": "Tampa",
+            "address": None,
+            "zip": None,
+            "latitude": None,
+            "longitude": None,
+            "grade_low": "09",
+            "grade_high": "12",
+            "school_type": "Regular",
+            "is_charter": False,
+            "is_magnet": False,
         },
     ]
     ccd.upsert_schools(conn, schools)
-    ccd.upsert_school_years(conn, [
-        {"nces_school_id": "010000100001", "school_year": "2021-22", "enrollment": 1000},
-        {"nces_school_id": "010000100002", "school_year": "2021-22", "enrollment": 1000},
-    ])
+    ccd.upsert_school_years(
+        conn,
+        [
+            {"nces_school_id": "010000100001", "school_year": "2021-22", "enrollment": 1000},
+            {"nces_school_id": "010000100002", "school_year": "2021-22", "enrollment": 1000},
+        ],
+    )
     return conn

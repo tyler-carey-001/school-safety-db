@@ -8,7 +8,7 @@ SAMPLE_DB ?= data/sample.db
 export DATABASE_URL ?= sqlite:///./$(SAMPLE_DB)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup seed dev test lint build up smoke down logs clean
+.PHONY: help setup seed dev test lint format build up wait smoke e2e down logs clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -28,18 +28,29 @@ dev: ## Run the API (:8001, reload) and the Vite dev server (:5173) on the sampl
 	(cd frontend && npm run dev) & \
 	wait
 
-test: ## Run the Python test suite
-	$(PY) -m pytest tests/ -q
+test: ## Run Python (with coverage) and frontend tests
+	$(PY) -m pytest tests/ -q --cov=school_safety_db --cov-report=term
+	cd frontend && npm test
 
-lint: ## Syntax checks (ruff/eslint arrive with the CI phase)
-	$(PY) -m compileall -q school_safety_db tests scripts
+lint: ## ruff + ESLint + Prettier check + shell syntax
+	$(PY) -m ruff check .
+	$(PY) -m ruff format --check .
+	cd frontend && npm run lint && npm run format:check
 	bash -n scripts/deploy.sh scripts/smoke.sh
+
+format: ## Auto-format Python and frontend code
+	$(PY) -m ruff check --fix .
+	$(PY) -m ruff format .
+	cd frontend && npm run format
 
 build: ## Build both Docker images (api, web)
 	docker compose build
 
 up: ## Build and start the full stack, then wait until it answers
 	docker compose up -d --build
+	@$(MAKE) --no-print-directory wait
+
+wait: ## Wait until the running stack answers
 	@echo "waiting for http://localhost:8080 ..."
 	@for i in $$(seq 1 60); do \
 	  curl -fsS -o /dev/null http://localhost:8080/api/stats && \
@@ -49,6 +60,9 @@ up: ## Build and start the full stack, then wait until it answers
 
 smoke: ## Check the running stack (pages, 404s, JSON, API docs)
 	bash scripts/smoke.sh http://localhost:8080 http://localhost:8001
+
+e2e: ## Playwright smoke tests against the running stack (make up first)
+	cd e2e && npm ci && npx playwright install chromium && npx playwright test
 
 down: ## Stop the stack
 	docker compose down

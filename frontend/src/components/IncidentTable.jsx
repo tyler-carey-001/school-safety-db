@@ -33,8 +33,8 @@ export default function IncidentTable({ rows }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.label} style={{ borderTop: `1px solid ${T.line}` }}>
+          {rows.map((r, i) => (
+            <tr key={r.code ?? `${r.label}-${i}`} style={{ borderTop: `1px solid ${T.line}` }}>
               <th scope="row" style={{ textAlign: "left", fontWeight: 400 }}>
                 {r.label}
               </th>
@@ -44,18 +44,20 @@ export default function IncidentTable({ rows }) {
                 <td style={{ textAlign: "right", color: T.mutedSolid, fontStyle: "italic" }}>no figure</td>
               )}
               <td style={{ textAlign: "right" }}>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: "#fff",
-                    background: MIX_COLOR[r.tier],
-                    borderRadius: 4,
-                    padding: "2px 7px",
-                  }}
-                >
-                  {MIX_LABEL[r.tier]?.split(" ")[0]}
-                </span>
+                {MIX_LABEL[r.tier] && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#fff",
+                      background: MIX_COLOR[r.tier],
+                      borderRadius: 4,
+                      padding: "2px 7px",
+                    }}
+                  >
+                    {MIX_LABEL[r.tier].split(" ")[0]}
+                  </span>
+                )}
               </td>
             </tr>
           ))}

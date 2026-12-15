@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from school_safety_db.pipeline import static_pages
+
 REPO = Path(__file__).resolve().parents[2]
 STATIC_PAGES = REPO / "school_safety_db" / "pipeline" / "static_pages.py"
 REACT_PAGE = REPO / "frontend" / "src" / "pages" / "SchoolReportPage.jsx"
@@ -151,3 +153,18 @@ def test_free_text_fields_are_html_escaped_in_the_template(sources):
     for field in ("name", "city", "district_name", "verdict"):
         for bare in (f"{{r['{field}']}}", f'{{r["{field}"]}}'):
             assert bare not in template, f"r[{field!r}] interpolated into the HTML template without _e()"
+
+
+@pytest.mark.parametrize(
+    "mix, expected",
+    [
+        ({"serious": 1, "moderate": 1, "minor": 1}, {"serious": 34, "moderate": 33, "minor": 33}),
+        ({"serious": 1, "moderate": 1, "minor": 4}, {"serious": 17, "moderate": 17, "minor": 66}),
+        ({"serious": 0, "moderate": 1, "minor": 2}, {"moderate": 33, "minor": 67}),
+        ({"serious": 5, "moderate": 0, "minor": 0}, {"serious": 100}),
+        ({"serious": 0, "moderate": 0, "minor": 0}, {}),
+    ],
+)
+def test_mix_percents_sum_to_100(mix, expected):
+    """Same cases as mixPercents in MixBar.test.jsx: the two must agree."""
+    assert static_pages.mix_percents(mix) == expected

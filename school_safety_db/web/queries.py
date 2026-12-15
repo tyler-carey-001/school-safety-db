@@ -285,6 +285,7 @@ def get_school_report(conn: sqlite3.Connection, nces_school_id: str) -> dict | N
             if tier >= 1:
                 rows.append(
                     {
+                        "code": r["category_code"],
                         "label": r["label"],
                         "count": r["count"],
                         "count_status": r["count_status"],
@@ -616,6 +617,7 @@ class ReportCache:
                 if tier >= 1:
                     rows.append(
                         {
+                            "code": cat["category_code"],
                             "label": cat["label"],
                             "count": count,
                             "count_status": count_status,

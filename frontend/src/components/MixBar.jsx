@@ -1,7 +1,28 @@
 import { T, MIX_COLOR, MIX_LABEL } from "../styles/tokens.js";
 
+const KEYS = ["serious", "moderate", "minor"];
+
+// Whole-number labels that always add up to 100. Plain rounding can give 99 or
+// 101 (1/1/1 rounds to 33 three times), so the leftover points go to the
+// largest fractional parts; ties resolve in KEYS order. Same rule as
+// mix_percents in pipeline/static_pages.py.
+export function mixPercents(mix) {
+  const keys = KEYS.filter((k) => mix[k]);
+  const total = keys.reduce((sum, k) => sum + mix[k], 0);
+  if (!total) return {};
+  const out = {};
+  keys.forEach((k) => (out[k] = Math.floor((100 * mix[k]) / total)));
+  const leftover = 100 - keys.reduce((sum, k) => sum + out[k], 0);
+  [...keys]
+    .sort((a, b) => ((100 * mix[b]) % total) - ((100 * mix[a]) % total))
+    .slice(0, leftover)
+    .forEach((k) => (out[k] += 1));
+  return out;
+}
+
 export default function MixBar({ mix }) {
   const total = mix.serious + mix.moderate + mix.minor;
+  const percents = mixPercents(mix);
   if (!total)
     return (
       <div style={{ fontSize: 14, color: T.mutedSolid, fontStyle: "italic" }}>
@@ -36,7 +57,7 @@ export default function MixBar({ mix }) {
                 fontFamily: T.body,
               }}
             >
-              {Math.round((100 * mix[k]) / total)}%
+              {percents[k]}%
             </div>
           ) : null,
         )}

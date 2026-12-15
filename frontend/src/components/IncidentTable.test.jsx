@@ -66,4 +66,19 @@ describe("IncidentTable", () => {
     render(<IncidentTable rows={[{ label: "Hate crimes", count: null, tier: "serious" }]} />);
     expect(screen.getByText("No incident categories reported for this school year.")).toBeInTheDocument();
   });
+
+  it("renders duplicate labels as separate rows and no badge for an unknown tier", () => {
+    render(
+      <IncidentTable
+        rows={[
+          { code: "a", label: "Threats", count: 1, tier: "serious" },
+          { code: "b", label: "Threats", count: 2, tier: null },
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("rowheader", { name: "Threats" })).toHaveLength(2);
+    expect(screen.getAllByText("Serious")).toHaveLength(1);
+    const lastCell = screen.getAllByRole("row")[2].lastElementChild;
+    expect(lastCell).toBeEmptyDOMElement();
+  });
 });

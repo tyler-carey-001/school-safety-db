@@ -36,4 +36,11 @@ describe("ScoreChip", () => {
     render(<ScoreChip score={81.6} scoreable />);
     expect(screen.getByText("82")).toHaveAccessibleName("Safety score 82 out of 100");
   });
+
+  it("treats a scoreable flag with no number as no score", () => {
+    render(<ScoreChip score={null} scoreable />);
+    const chip = screen.getByText("No score");
+    expect(chip).toHaveStyle({ color: T.gray });
+    expect(chip).toHaveAccessibleName("No score: not enough data");
+  });
 });

@@ -11,4 +11,16 @@ export default defineConfig({
       "/api": "http://127.0.0.1:8001",
     },
   },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test/setup.js"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "lcov"],
+      reportsDirectory: "./coverage",
+      include: ["src/**/*.{js,jsx}"],
+      exclude: ["src/test/**", "src/**/*.test.{js,jsx}", "src/main.jsx"],
+    },
+  },
 });

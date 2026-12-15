@@ -1,7 +1,4 @@
-import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { T } from "../styles/tokens.js";
 
 // Known V1 limitation: only one CRDC collection year is loaded initially, so
@@ -11,8 +8,8 @@ export default function TrendChart({ data, color }) {
   if (!data || data.length < 2) {
     return (
       <div style={{ fontSize: 13, color: T.mutedSolid, fontStyle: "italic", padding: "8px 0" }}>
-        Trend available after another CRDC collection year is loaded — only
-        one year of data exists for this school so far.
+        Trend available after another CRDC collection year is loaded — only one year of data exists for this
+        school so far.
       </div>
     );
   }

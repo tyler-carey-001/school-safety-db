@@ -35,7 +35,11 @@ export default function SchoolReportPage() {
   }, [ncesId]);
 
   if (status === "loading") {
-    return <PageShell showBack><p style={{ color: T.mutedSolid }}>Loading…</p></PageShell>;
+    return (
+      <PageShell showBack>
+        <p style={{ color: T.mutedSolid }}>Loading…</p>
+      </PageShell>
+    );
   }
   if (status === "not-found") {
     return (
@@ -60,11 +64,21 @@ export default function SchoolReportPage() {
 
   return (
     <PageShell showBack>
-      <div style={{ fontSize: 11.5, letterSpacing: "0.16em", fontWeight: 700, color: T.mutedSolid, marginBottom: 18 }}>
+      <div
+        style={{
+          fontSize: 11.5,
+          letterSpacing: "0.16em",
+          fontWeight: 700,
+          color: T.mutedSolid,
+          marginBottom: 18,
+        }}
+      >
         SCHOOL SAFETY REPORT · {s.school_year || "no data yet"}
       </div>
 
-      <h1 style={{ fontFamily: T.display, fontSize: 34, fontWeight: 700, margin: "0 0 4px", lineHeight: 1.15 }}>
+      <h1
+        style={{ fontFamily: T.display, fontSize: 34, fontWeight: 700, margin: "0 0 4px", lineHeight: 1.15 }}
+      >
         {s.name}
       </h1>
       <div style={{ fontSize: 14, color: T.mutedSolid, marginBottom: 18 }}>
@@ -75,31 +89,48 @@ export default function SchoolReportPage() {
 
       <section
         style={{
-          background: T.card, borderRadius: 10, marginBottom: 14,
-          border: `1px solid ${T.line}`, borderTop: `5px solid ${c}`,
+          background: T.card,
+          borderRadius: 10,
+          marginBottom: 14,
+          border: `1px solid ${T.line}`,
+          borderTop: `5px solid ${c}`,
           padding: "22px 22px 20px",
-          display: "flex", gap: 22, alignItems: "center", flexWrap: "wrap",
+          display: "flex",
+          gap: 22,
+          alignItems: "center",
+          flexWrap: "wrap",
         }}
       >
         <div style={{ flexShrink: 0 }}>
           <div style={{ fontFamily: T.display, fontSize: 64, fontWeight: 700, lineHeight: 1, color: c }}>
             {s.scoreable ? s.safety_score : "—"}
           </div>
-          <div style={{ fontSize: 11, letterSpacing: "0.12em", fontWeight: 700, color: T.mutedSolid, marginTop: 4 }}>
+          <div
+            style={{
+              fontSize: 11,
+              letterSpacing: "0.12em",
+              fontWeight: 700,
+              color: T.mutedSolid,
+              marginTop: 4,
+            }}
+          >
             {s.scoreable ? "SAFETY SCORE / 100" : "INSUFFICIENT DATA"}
           </div>
         </div>
         {s.transparency_grade && <Seal grade={s.transparency_grade} ok={s.scoreable} />}
-        <p style={{ flex: "1 1 260px", fontSize: 14.5, lineHeight: 1.55, margin: 0 }}>
-          {s.verdict}
-        </p>
+        <p style={{ flex: "1 1 260px", fontSize: 14.5, lineHeight: 1.55, margin: 0 }}>{s.verdict}</p>
       </section>
 
       {!s.scoreable && (
         <div
           style={{
-            background: "#EEF1EF", border: `1px dashed ${T.gray}`, borderRadius: 10,
-            padding: "14px 18px", marginBottom: 14, fontSize: 13.5, color: T.ink,
+            background: "#EEF1EF",
+            border: `1px dashed ${T.gray}`,
+            borderRadius: 10,
+            padding: "14px 18px",
+            marginBottom: 14,
+            fontSize: 13.5,
+            color: T.ink,
           }}
         >
           {/* Must stay in step with pipeline/static_pages.py's no_score_note —
@@ -139,13 +170,12 @@ export default function SchoolReportPage() {
       </Card>
 
       <footer style={{ fontSize: 12.5, color: T.mutedSolid, lineHeight: 1.6, padding: "6px 4px" }}>
-        <strong style={{ color: T.ink }}>How we score.</strong> Scores weight serious,
-        hard-to-hide incidents (weapons, assaults, arrests, law-enforcement referrals)
-        most heavily, normalize per 1,000 students, and shrink small-school rates toward
-        district averages. The transparency grade is separate: it measures reporting
-        completeness, and statistically implausible zero-reports get flagged, not rewarded.
-        Sources: U.S. Dept. of Education Civil Rights Data Collection, NCES
-        Common Core of Data. Data reflects what schools reported and may undercount actual incidents.
+        <strong style={{ color: T.ink }}>How we score.</strong> Scores weight serious, hard-to-hide incidents
+        (weapons, assaults, arrests, law-enforcement referrals) most heavily, normalize per 1,000 students,
+        and shrink small-school rates toward district averages. The transparency grade is separate: it
+        measures reporting completeness, and statistically implausible zero-reports get flagged, not rewarded.
+        Sources: U.S. Dept. of Education Civil Rights Data Collection, NCES Common Core of Data. Data reflects
+        what schools reported and may undercount actual incidents.
       </footer>
     </PageShell>
   );

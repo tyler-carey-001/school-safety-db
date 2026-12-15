@@ -14,8 +14,7 @@ export const T = {
   body: "'Public Sans', -apple-system, 'Segoe UI', sans-serif",
 };
 
-export const scoreColor = (s) =>
-  s == null ? T.gray : s >= 70 ? T.safe : s >= 45 ? T.caution : T.serious;
+export const scoreColor = (s) => (s == null ? T.gray : s >= 70 ? T.safe : s >= 45 ? T.caution : T.serious);
 
 export const MIX_COLOR = { serious: T.serious, moderate: T.caution, minor: T.safe };
 export const MIX_LABEL = { serious: "Serious / violent", moderate: "Moderate", minor: "Minor / conduct" };

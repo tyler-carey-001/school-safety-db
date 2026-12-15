@@ -82,6 +82,11 @@ export default function SearchPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searched, setSearched] = useState(false);
+  // A failed request is its own state. It must never look like "no matches"
+  // (first page) or like the end of the list (later pages).
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [view, setView] = useState("list"); // "list" | "map"
   const [mapData, setMapData] = useState(null);
 
@@ -91,26 +96,40 @@ export default function SearchPage() {
       setTotal(0);
       setHasMore(false);
       setSearched(false);
+      setSearchFailed(false);
+      setLoadMoreFailed(false);
       setMapData(null);
       return;
     }
+    // `cancelled` drops a slow response that arrives after a newer search has
+    // started, so an old result or an old error can't overwrite the new one.
+    let cancelled = false;
     const handle = setTimeout(() => {
       searchSchools(q.trim(), state, { limit: PAGE_SIZE, offset: 0, level, sort })
         .then((data) => {
+          if (cancelled) return;
           setResults(data.results);
           setTotal(data.total);
           setHasMore(data.has_more);
+          setSearchFailed(false);
+          setLoadMoreFailed(false);
           setSearched(true);
         })
         .catch(() => {
+          if (cancelled) return;
           setResults([]);
           setTotal(0);
           setHasMore(false);
+          setSearchFailed(true);
+          setLoadMoreFailed(false);
           setSearched(true);
         });
     }, 250);
-    return () => clearTimeout(handle);
-  }, [q, state, level, sort]);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [q, state, level, sort, retry]);
 
   // Map markers are fetched separately from the list: the list is paged, the
   // map is not, so reusing the list's rows would plot 50 pins while the header
@@ -136,13 +155,15 @@ export default function SearchPage() {
   function loadMore() {
     if (loadingMore) return;
     setLoadingMore(true);
+    setLoadMoreFailed(false);
     searchSchools(q.trim(), state, { limit: PAGE_SIZE, offset: results.length, level, sort })
       .then((data) => {
         setResults((prev) => [...prev, ...data.results]);
         setTotal(data.total);
         setHasMore(data.has_more);
       })
-      .catch(() => setHasMore(false))
+      // Keep the button: hiding it would make a cut-off list look complete.
+      .catch(() => setLoadMoreFailed(true))
       .finally(() => setLoadingMore(false));
   }
 
@@ -280,7 +301,31 @@ export default function SearchPage() {
         )}
       </div>
 
-      {searched && results.length === 0 && (
+      {searched && searchFailed && (
+        <div role="alert" style={{ color: T.ink }}>
+          <p style={{ margin: "0 0 10px" }}>
+            Search is unavailable right now. This is a problem on our side, not with your search.
+          </p>
+          <button
+            onClick={() => setRetry((n) => n + 1)}
+            style={{
+              padding: "10px 16px",
+              fontSize: 14,
+              fontWeight: 600,
+              fontFamily: T.body,
+              color: T.ink,
+              background: T.card,
+              border: `1px solid ${T.line}`,
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {searched && !searchFailed && results.length === 0 && (
         <p role="status" aria-live="polite" style={{ color: T.mutedSolid }}>
           No schools matched that search yet.
         </p>
@@ -357,6 +402,13 @@ export default function SearchPage() {
             ))}
           </ul>
 
+          {hasMore && loadMoreFailed && (
+            <p role="alert" style={{ fontSize: 13.5, color: T.ink, margin: "0 0 10px" }}>
+              Could not load more schools. The list above is incomplete: {results.length.toLocaleString()} of{" "}
+              {total.toLocaleString()} shown.
+            </p>
+          )}
+
           {hasMore && (
             <button
               onClick={loadMore}
@@ -375,7 +427,11 @@ export default function SearchPage() {
                 opacity: loadingMore ? 0.6 : 1,
               }}
             >
-              {loadingMore ? "Loading…" : `Show ${Math.min(PAGE_SIZE, total - results.length)} more`}
+              {loadingMore
+                ? "Loading…"
+                : loadMoreFailed
+                  ? "Try again"
+                  : `Show ${Math.min(PAGE_SIZE, total - results.length)} more`}
             </button>
           )}
         </div>

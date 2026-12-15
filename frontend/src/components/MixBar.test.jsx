@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import MixBar from "./MixBar.jsx";
+import MixBar, { mixPercents } from "./MixBar.jsx";
 
 describe("MixBar", () => {
   it("shows an empty-state message when every category is zero", () => {
@@ -16,11 +16,32 @@ describe("MixBar", () => {
     expect(screen.getByText("50%")).toHaveStyle({ width: "50%" });
   });
 
-  it("rounds the label but keeps the exact width", () => {
+  it("makes the labels add up to 100 but keeps the exact width", () => {
     render(<MixBar mix={{ serious: 1, moderate: 1, minor: 1 }} />);
+    // the spare point goes to the first category in a tie
+    expect(screen.getByText("34%")).toBeInTheDocument();
     const segments = screen.getAllByText("33%");
-    expect(segments).toHaveLength(3);
+    expect(segments).toHaveLength(2);
     expect(parseFloat(segments[0].style.width)).toBeCloseTo(33.333, 2);
+  });
+
+  it.each([
+    [
+      { serious: 1, moderate: 1, minor: 1 },
+      { serious: 34, moderate: 33, minor: 33 },
+    ],
+    [
+      { serious: 1, moderate: 1, minor: 4 },
+      { serious: 17, moderate: 17, minor: 66 },
+    ],
+    [
+      { serious: 0, moderate: 1, minor: 2 },
+      { moderate: 33, minor: 67 },
+    ],
+    [{ serious: 5, moderate: 0, minor: 0 }, { serious: 100 }],
+    [{ serious: 0, moderate: 0, minor: 0 }, {}],
+  ])("mixPercents(%o) sums to 100", (mix, expected) => {
+    expect(mixPercents(mix)).toEqual(expected);
   });
 
   it("drops the bar segment for a zero category and its legend entry", () => {

@@ -200,12 +200,52 @@ describe("SearchPage", () => {
     expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument();
   });
 
-  it("falls back to the no-results message when the API fails", async () => {
-    vi.mocked(searchSchools).mockRejectedValue(
-      Object.assign(new Error("Request failed: 500"), { status: 500 }),
-    );
+  it("shows an error with a retry, not 'no matches', when the API fails", async () => {
+    vi.mocked(searchSchools)
+      .mockRejectedValueOnce(Object.assign(new Error("Request failed: 500"), { status: 500 }))
+      .mockResolvedValueOnce({ results: SCHOOLS, total: 2, has_more: false });
+    const user = userEvent.setup();
     renderPage("/?q=Lincoln");
-    expect(await screen.findByText("No schools matched that search yet.")).toBeInTheDocument();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Search is unavailable right now.");
+    expect(screen.queryByText("No schools matched that search yet.")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Lincoln High School")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(searchSchools).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the list marked incomplete when loading the next page fails", async () => {
+    vi.mocked(searchSchools)
+      .mockResolvedValueOnce({ results: [SCHOOLS[0]], total: 2, has_more: true })
+      .mockRejectedValueOnce(new Error("Request failed: 500"))
+      .mockResolvedValueOnce({ results: [SCHOOLS[1]], total: 2, has_more: false });
+    const user = userEvent.setup();
+    renderPage("/?q=Lincoln");
+    await screen.findByText("Showing 1 of 2 matching schools");
+
+    await user.click(screen.getByRole("button", { name: "Show 1 more" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load more schools. The list above is incomplete: 1 of 2 shown.",
+    );
+    // the first page survives and the count still says the list is partial
+    expect(screen.getByText("Lincoln High School")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 2 matching schools")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Lincoln Elementary")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(searchSchools).toHaveBeenLastCalledWith("Lincoln", "", {
+      limit: 50,
+      offset: 1,
+      level: "",
+      sort: "relevance",
+    });
   });
 
   it("switches to the map and fetches every match's marker separately", async () => {

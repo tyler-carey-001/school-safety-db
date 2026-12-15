@@ -289,6 +289,25 @@ def _meta_description(r: dict) -> str:
     )
 
 
+def mix_percents(mix: dict) -> dict:
+    """Whole-number percentage labels that always add up to 100.
+
+    Plain rounding can give 99 or 101 (1/1/1 rounds to 33 three times), so the
+    leftover points go to the largest fractional parts. Ties resolve in the
+    fixed serious, moderate, minor order. Same rule as mixPercents in MixBar.jsx.
+    """
+    keys = [k for k in ("serious", "moderate", "minor") if mix[k]]
+    total = sum(mix[k] for k in keys)
+    if not total:
+        return {}
+    floors = {k: (100 * mix[k]) // total for k in keys}
+    leftover = 100 - sum(floors.values())
+    by_remainder = sorted(keys, key=lambda k: -((100 * mix[k]) % total))
+    for k in by_remainder[:leftover]:
+        floors[k] += 1
+    return floors
+
+
 def _mix_bar_html(mix: dict) -> str:
     total = mix["serious"] + mix["moderate"] + mix["minor"]
     if not total:
@@ -298,11 +317,12 @@ def _mix_bar_html(mix: dict) -> str:
         )
     segments = []
     legend = []
+    percents = mix_percents(mix)
     for key in ("serious", "moderate", "minor"):
         n = mix[key]
         if not n:
             continue
-        pct = round(100 * n / total)
+        pct = percents[key]
         segments.append(
             f'<div style="width:{pct}%;background:{MIX_COLOR[key]};color:#fff;'
             f"display:flex;align-items:center;justify-content:center;font-size:12.5px;"

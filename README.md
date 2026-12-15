@@ -131,8 +131,8 @@ make lint
 
 | Suite | Count | Covers |
 |---|---|---|
-| pytest | 175 | scoring and peer grading, migrations, search and API contracts, React and static page parity, editorial fact checks |
-| Vitest | 45 | API client, score chip, severity bar, incident table, search flow |
+| pytest | 180 | scoring and peer grading, migrations, search and API contracts, React and static page parity, editorial fact checks |
+| Vitest | 53 | API client, score chip, severity bar, incident table, search flow |
 | Playwright | 4 | home, search to report, pre-rendered page, real 404s (run with `make e2e` against `make up`) |
 
 Python line coverage is 54%. The scoring, grading and API modules are covered closely; the download and bulk-load commands that need the full federal files are not.

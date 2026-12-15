@@ -1,6 +1,9 @@
 import { T, scoreColor } from "../styles/tokens.js";
 
-export default function ScoreChip({ score, scoreable }) {
+export default function ScoreChip({ score, scoreable: flagged }) {
+  // A scoreable flag with no number gets the same "No score" treatment as an
+  // unscoreable school; an empty chip would read as a rendering glitch.
+  const scoreable = Boolean(flagged) && score !== null && score !== undefined;
   const c = scoreColor(scoreable ? score : null);
   const shown = scoreable ? Math.round(score) : null;
   return (

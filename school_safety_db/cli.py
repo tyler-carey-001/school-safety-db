@@ -46,7 +46,7 @@ def seed_sample():
             counts = seed.load_sample(conn)
         except RuntimeError as e:
             typer.echo(f"seed-sample: {e}", err=True)
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
     finally:
         conn.close()
     typer.echo("Sample loaded: " + ", ".join(f"{n:,} {t}" for t, n in counts.items()))
@@ -474,7 +474,7 @@ def draft_editorial(
             import anthropic
         except ImportError:
             typer.echo('anthropic SDK not installed - run: pip install -e ".[editorial]"')
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
         client = anthropic.Anthropic()
     elif backend != "cli":
         typer.echo(f"unknown backend {backend!r} - use 'cli' or 'api'")

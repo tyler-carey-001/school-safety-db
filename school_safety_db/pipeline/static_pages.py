@@ -55,11 +55,10 @@ def _ld_script(data: dict) -> str:
     replacement stops a value containing "</script>" from breaking out of the
     tag; json.dumps does not escape it.
     """
-    return (
-        '<script type="application/ld+json">\n'
-        f"{json.dumps(data, indent=2).replace('</', '<\\/')}\n"
-        "</script>"
-    )
+    # Built outside the f-string: a backslash inside an f-string expression
+    # is a SyntaxError before Python 3.12, and requires-python is >=3.10.
+    payload = json.dumps(data, indent=2).replace("</", "<\\/")
+    return f'<script type="application/ld+json">\n{payload}\n</script>'
 
 
 def breadcrumb_ld(items: list[tuple[str, str]]) -> dict:

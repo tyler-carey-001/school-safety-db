@@ -253,7 +253,7 @@ def test_state_facts_counts_all_schools_not_just_scored_ones():
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_PATH.read_text())
     # Two schools, only one with a scores row.
-    for i, sid in enumerate(("320048000001", "320048000002")):
+    for sid in ("320048000001", "320048000002"):
         conn.execute(
             "INSERT INTO schools (nces_school_id, nces_lea_id, name, district_name, state) "
             "VALUES (?, '3200480', 'S', 'D', 'NV')", (sid,))

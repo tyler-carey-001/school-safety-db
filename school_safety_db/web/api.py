@@ -1,16 +1,70 @@
 """FastAPI app — raw sqlite3 queries, no auth/session layer (public data)."""
 
+import logging
+import sqlite3
+import sys
+import time
 from pathlib import Path
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from school_safety_db.config import settings
 from school_safety_db.database import get_conn
 from school_safety_db.web import queries
 
-app = FastAPI(title="School Safety DB API")
+app = FastAPI(
+    title="School Safety DB API",
+    description=(
+        "Read-only JSON API over the School Safety Index database: school search, "
+        "per-school reports, and district/city/state rankings. All data is public "
+        "federal data; there is no authentication."
+    ),
+    version="1.0.0",
+)
+
+# One line per request: method, path, status, latency. The query string is left
+# out on purpose so search terms never land in the logs.
+access_log = logging.getLogger("school_safety_db.access")
+if not access_log.handlers:
+    _handler = logging.StreamHandler(sys.stderr)
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    access_log.addHandler(_handler)
+    access_log.setLevel(logging.INFO)
+    access_log.propagate = False
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    status = 500  # what the client sees if the handler raises
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        ms = (time.perf_counter() - start) * 1000
+        access_log.info("%s %s %d %.1fms", request.method, request.url.path, status, ms)
+
+
+# Shared query-parameter types. An out-of-range or unknown value is a 422 with
+# a message naming the parameter, not a silent fallback to a default.
+StateCode = Annotated[
+    str | None,
+    Query(pattern="^[A-Za-z]{2}$", description="Two-letter state code, e.g. NV"),
+]
+SearchText = Annotated[str, Query(max_length=100, description="School, district or city name")]
+SchoolLevel = Annotated[
+    Literal["elementary", "middle", "high"] | None,
+    Query(description="Only schools that serve this level"),
+]
+SchoolYear = Annotated[
+    str | None,
+    Query(pattern=r"^\d{4}-\d{2}$", description="Collection year, e.g. 2021-22"),
+]
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,6 +72,24 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/health")
+def health():
+    """Liveness plus a real database check: runs the summary counts, so a
+    missing file, a locked DB or an un-migrated schema all report 503."""
+    try:
+        conn = get_conn()
+        try:
+            counts = queries.get_stats(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unavailable", "database": "unreachable", "error": type(exc).__name__},
+        )
+    return {"status": "ok", "database": "ok", "counts": counts}
 
 
 @app.get("/api/stats")
@@ -31,17 +103,16 @@ def stats():
 
 @app.get("/api/schools/search")
 def search(
-    q: str = "",
-    state: str | None = None,
-    limit: int = 25,
-    offset: int = 0,
-    level: str | None = None,
-    sort: str = "relevance",
+    q: SearchText = "",
+    state: StateCode = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    level: SchoolLevel = None,
+    sort: Literal["relevance", "safest", "least_safe", "name"] = "relevance",
 ):
     conn = get_conn()
     try:
-        capped = min(max(limit, 1), 100)
-        offset = max(offset, 0)
+        capped = limit
         found = queries.search_schools(conn, q, state, capped, offset, level, sort)
         results, total = found["results"], found["total"]
         return {
@@ -58,7 +129,7 @@ def search(
 
 
 @app.get("/api/schools/search/map")
-def search_map(q: str = "", state: str | None = None, level: str | None = None):
+def search_map(q: SearchText = "", state: StateCode = None, level: SchoolLevel = None):
     """All matching schools for the map, not just the current list page.
 
     Declared before /api/schools/{nces_school_id} only for readability — the
@@ -94,20 +165,15 @@ def get_trend(nces_school_id: str):
 
 @app.get("/api/rankings")
 def rankings(
-    level: str = "city",
-    state: str | None = None,
-    order: str = "safest",
-    limit: int = 50,
-    school_year: str | None = None,
+    level: Literal["state", "district", "city"] = "city",
+    state: StateCode = None,
+    order: Literal["safest", "least_safe"] = "safest",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    school_year: SchoolYear = None,
 ):
-    if level not in ("state", "district", "city"):
-        raise HTTPException(status_code=400, detail="level must be one of: state, district, city")
-    if order not in ("safest", "least_safe"):
-        raise HTTPException(status_code=400, detail="order must be one of: safest, least_safe")
-
     conn = get_conn()
     try:
-        results = queries.get_rankings(conn, level, school_year, state, order, min(limit, 200))
+        results = queries.get_rankings(conn, level, school_year, state, order, limit)
         for i, r in enumerate(results, start=1):
             r["rank"] = i
         resolved_year = results[0]["school_year"] if results else school_year
@@ -118,14 +184,14 @@ def rankings(
 
 @app.get("/api/rankings/affordable-safe")
 def affordable_safe(
-    state: str | None = None,
-    price_percentile_max: int = 25,
-    limit: int = 20,
-    school_year: str | None = None,
+    state: StateCode = None,
+    price_percentile_max: Annotated[int, Query(ge=1, le=100)] = 25,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    school_year: SchoolYear = None,
 ):
     conn = get_conn()
     try:
-        results = queries.get_affordable_safe(conn, school_year, state, price_percentile_max, min(limit, 100))
+        results = queries.get_affordable_safe(conn, school_year, state, price_percentile_max, limit)
         for i, r in enumerate(results, start=1):
             r["rank"] = i
         resolved_year = results[0]["school_year"] if results else school_year

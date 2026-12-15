@@ -49,7 +49,7 @@ RUN useradd --system --uid 10001 app && chown -R app /app/data
 USER app
 EXPOSE 8001
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/api/stats').status==200 else 1)"
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/api/health').status==200 else 1)"
 CMD ["python", "-m", "school_safety_db", "serve", "--host", "0.0.0.0", "--port", "8001", "--no-reload"]
 
 # ---------- Target: web ----------

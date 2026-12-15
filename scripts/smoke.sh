@@ -46,6 +46,7 @@ check_body "$WEB/schools/$SCHOOL_ID" "school-map" "school page embeds the map"
 
 # API through nginx and directly
 check_json "$WEB/api/stats"
+check_json "$WEB/api/health"
 check_json "$WEB/api/schools/search/map?q=Washoe+County"
 check_body "$WEB/api/schools/search?q=Washoe+County&limit=5" '"total"' "search returns a total"
 check_body "$WEB/api/schools/$SCHOOL_ID" '"nces_school_id"' "school report JSON"

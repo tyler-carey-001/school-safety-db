@@ -41,7 +41,7 @@ export default function SchoolReportPage() {
     return (
       <PageShell showBack>
         <p style={{ color: T.mutedSolid }}>
-          We don't have this school in our data yet. <Link to="/">Back to search</Link>.
+          We don&apos;t have this school in our data yet. <Link to="/">Back to search</Link>.
         </p>
       </PageShell>
     );

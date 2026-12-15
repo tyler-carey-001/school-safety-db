@@ -51,7 +51,7 @@ function renderPage(url = "/") {
   );
 }
 
-const searchBox = () => screen.getByPlaceholderText("School, district, or city name…");
+const searchBox = () => screen.getByRole("textbox", { name: "Search by school, district or city" });
 
 beforeEach(() => {
   vi.mocked(searchSchools).mockReset();
@@ -63,6 +63,25 @@ describe("SearchPage", () => {
     renderPage();
     expect(searchSchools).not.toHaveBeenCalled();
     expect(screen.queryByText(/matching school/)).not.toBeInTheDocument();
+  });
+
+  it("labels the search controls and explains the scores before any search", () => {
+    renderPage();
+    expect(searchBox()).toHaveAttribute("placeholder", "School, district, or city (e.g. Sparks)");
+    expect(screen.getByRole("combobox", { name: "State" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Safety scores for U.S. public schools, built from federal incident reports for the 2021-22 school year. A higher score means fewer reported serious incidents.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Highest score first" })).toHaveValue("safest");
+    expect(screen.getByRole("option", { name: "Lowest score first" })).toHaveValue("least_safe");
+    expect(screen.queryByText(/safe first|safest/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("score-legend")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute("href", "#main");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main");
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "How It Works" })).toHaveAttribute("href", "/methodology");
   });
 
   it("debounces typing into a single search and lists the results", async () => {
@@ -80,11 +99,29 @@ describe("SearchPage", () => {
       level: "",
       sort: "relevance",
     });
-    expect(screen.getByText("2 matching schools")).toBeInTheDocument();
+    const count = screen.getByText("2 matching schools");
+    expect(count).toHaveAttribute("role", "status");
+    expect(count).toHaveAttribute("aria-live", "polite");
     expect(screen.getByText("Lincoln Public Schools · Lincoln, NE")).toBeInTheDocument();
     expect(screen.getByText("81")).toBeInTheDocument();
-    // unscoreable school shows a dash, not a number
-    expect(screen.getByText("—")).toBeInTheDocument();
+    // unscoreable school says so in words, not a number or a dash
+    expect(screen.getByText("No score")).toBeInTheDocument();
+    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    // the intro gives way to results once a search is under way
+    expect(screen.queryByText(/built from federal incident reports/)).not.toBeInTheDocument();
+
+    const legend = screen.getByTestId("score-legend");
+    expect(legend).toHaveTextContent("70 and up: fewer reported incidents than most schools");
+    expect(legend).toHaveTextContent("45 to 69: middle");
+    expect(legend).toHaveTextContent("Under 45: more reported incidents than most");
+    expect(legend).toHaveTextContent("No score: not enough data");
+    expect(screen.getByRole("link", { name: "What the score means" })).toHaveAttribute(
+      "href",
+      "/methodology",
+    );
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("link", { name: /Lincoln High School/ })).toHaveAttribute(
       "href",
       "/schools/310000100001",
@@ -157,7 +194,9 @@ describe("SearchPage", () => {
   it("shows the no-results message when nothing matches", async () => {
     vi.mocked(searchSchools).mockResolvedValue({ results: [], total: 0, has_more: false });
     renderPage("/?q=zzzz");
-    expect(await screen.findByText("No schools matched that search yet.")).toBeInTheDocument();
+    const message = await screen.findByText("No schools matched that search yet.");
+    expect(message).toHaveAttribute("role", "status");
+    expect(message).toHaveAttribute("aria-live", "polite");
     expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument();
   });
 
@@ -188,6 +227,8 @@ describe("SearchPage", () => {
       await screen.findByText("Mapping 2 of 3 matching schools (1 have no location on file)"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("school-map")).toHaveTextContent("2 pins");
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("score-legend")).toBeInTheDocument();
     expect(searchSchoolsMap).toHaveBeenCalledWith("Lincoln", "NE", { level: "" });
     expect(screen.queryByText("Lincoln High School")).not.toBeInTheDocument();
   });
@@ -208,7 +249,7 @@ describe("SearchPage", () => {
 
     expect(
       await screen.findByText(
-        "Showing the first 2 of 5 matching schools — narrow your search to map them all",
+        "Showing the first 2 of 5 matching schools. Narrow your search to map them all.",
       ),
     ).toBeInTheDocument();
   });

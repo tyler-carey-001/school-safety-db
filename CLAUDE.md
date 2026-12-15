@@ -68,7 +68,7 @@ Optional: `draft-editorial --dry-run` (needs `pip install -e ".[editorial]"`).
    raw `serious_per_1k` rate, then re-rank within each pool.
 6. **Group geos by ID, not by name.** Use `(state, UPPER(TRIM(city)))` or
    `(state, nces_lea_id)`.
-7. **Unscoreable means no score.** When `scoreable = 0`, show "insufficient
+7. **Unscoreable means no score.** When `scoreable = 0`, show "No score / not enough
    data", never a number. `scoreable` requires grade A or B, and a silent
    record is capped at C.
 8. **Scoring thresholds are published verbatim on `/methodology`.** Change

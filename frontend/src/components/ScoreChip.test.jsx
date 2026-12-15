@@ -27,6 +27,13 @@ describe("ScoreChip", () => {
   it("hides the number and greys out when the school is not scoreable", () => {
     render(<ScoreChip score={91} scoreable={false} />);
     expect(screen.queryByText("91")).not.toBeInTheDocument();
-    expect(screen.getByText("—")).toHaveStyle({ color: T.gray });
+    const chip = screen.getByText("No score");
+    expect(chip).toHaveStyle({ color: T.gray, fontSize: "12px" });
+    expect(chip).toHaveAccessibleName("No score: not enough data");
+  });
+
+  it("rounds the score for display and for the label", () => {
+    render(<ScoreChip score={81.6} scoreable />);
+    expect(screen.getByText("82")).toHaveAccessibleName("Safety score 82 out of 100");
   });
 });

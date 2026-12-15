@@ -8,12 +8,12 @@ test("home page loads and offers search", async ({ page }) => {
   const res = await page.goto("/");
   expect(res.status()).toBe(200);
   await expect(page.getByRole("heading", { name: "Find a school" })).toBeVisible();
-  await expect(page.getByPlaceholder(/School, district, or city name/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search by school, district or city" })).toBeVisible();
 });
 
 test("search for a school, open its report, see the map", async ({ page }) => {
   await page.goto("/");
-  await page.getByPlaceholder(/School, district, or city name/).fill("Agnes Risley");
+  await page.getByRole("textbox", { name: "Search by school, district or city" }).fill("Agnes Risley");
   // Search is debounced (no submit button); wait for the result link.
   const result = page.locator(`a[href="/schools/${SCHOOL_ID}"]`).first();
   await expect(result).toBeVisible();

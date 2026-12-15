@@ -30,8 +30,14 @@ REACT_PAGE = REPO / "frontend" / "src" / "pages" / "SchoolReportPage.jsx"
 # the point of the list, not busywork.
 SHARED_SECTIONS = [
     "SCHOOL SAFETY REPORT",
-    "SAFETY SCORE / 100",
-    "INSUFFICIENT DATA",
+    "SAFETY SCORE",
+    "NOT ENOUGH DATA",
+    "Better than",
+    "Reporting grade",
+    "Even low-reporting schools of this size and grade range report about",
+    "Questions to ask the school",
+    "Other schools in this district",
+    "Rates are adjusted for school size",
     # Only the heading, not the body: the explainer text now branches on the
     # transparency grade in both renderers, so the shared invariant is that the
     # section exists — the wording is asserted where it is generated.

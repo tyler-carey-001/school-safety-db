@@ -30,32 +30,40 @@ def _relative_word(rate: float, peer_rate: float | None) -> str:
     return "well above"
 
 
+# Shown in the "Why no score?" box by BOTH renderers (pipeline/static_pages.py
+# and frontend/src/pages/SchoolReportPage.jsx keep their own copies in step;
+# tests/unit/test_static_pages.py checks the shared phrases). The verdict
+# sentence above the box is the short version; the box carries the detail.
+NO_SCORE_NOT_UNSAFE = "No score does not mean the school is unsafe."
+
+NO_RECORD = (
+    "We have no federal incident record for this school. That is a gap in the "
+    "data, not something the school did, and it says nothing about safety."
+)
+
+
 def build_verdict(scores: dict | None, district_avg: float | None, state_avg: float | None) -> str:
     if scores is None:
-        return "No incident data has been loaded for this school yet for any collection year."
+        return NO_RECORD
 
     if not scores.get("scoreable"):
         grade = scores.get("transparency_grade")
-        expected = scores.get("expected_incidents")
         # Describe the RECORD, never the school. "This school is hiding
         # incidents" is a claim the data cannot support for any individual
-        # school and a liability to publish; "schools this size normally
-        # report N, this one reported almost none" is checkable. See
-        # pipeline/peers.py on evidentiary framing.
-        if grade in ("D", "E") and expected:
+        # school and a liability to publish. See pipeline/peers.py on
+        # evidentiary framing. Plain words on purpose: these sentences are
+        # read by worried parents, often through a translator.
+        if grade in ("D", "E"):
             return (
-                f"Schools of this size and grade range typically report around "
-                f"{round(expected):,} incidents; this one reported almost none. "
-                "A record that thin can't support a safety score, so we don't "
-                "publish one."
+                "This school reported far fewer incidents than similar schools, so we give no safety score."
             )
         if grade == "C":
-            return (
-                "This school reported almost nothing. At its size a genuine zero "
-                "is common enough that we won't call the record implausible — but "
-                "it isn't evidence of safety either, so there's no score."
-            )
-        return "Reporting here is incomplete enough that we don't publish a score."
+            return "This school reported almost no incidents, so we give no safety score."
+        if grade in ("A", "B"):
+            # scoreable = enrollment >= MIN_ENROLLMENT and grade in (A, B), so
+            # an unscored A/B is always the enrollment floor, not the reporting.
+            return "This school has too few students on record to score fairly."
+        return "This school's record is too incomplete for a safety score."
 
     rate = scores.get("serious_per_1k")
     grade = scores.get("transparency_grade")
@@ -67,11 +75,8 @@ def build_verdict(scores: dict | None, district_avg: float | None, state_avg: fl
 
     rel = _relative_word(rate, peer_rate)
     grade_clause = {
-        "A": "and this school reported across every federal category — the numbers have something behind them.",
-        "B": "and reporting is largely complete, with one or more categories missing.",
-        "C": "though this school reported almost nothing, so the comparison says little either way.",
-        "D": "though this school reported far less than others its size, so read the low count with caution.",
-        "E": "though this school reported almost nothing while schools its size typically report many times more.",
+        "A": "and the school reported in every federal category.",
+        "B": "and the school reported in most federal categories, with a few left blank.",
     }.get(grade, "though reporting completeness for this school is limited.")
 
-    return f"Serious incidents run {rel} the {peer_label} average, {grade_clause}"
+    return f"This school's serious-incident rate is {rel} the {peer_label} average, {grade_clause}"

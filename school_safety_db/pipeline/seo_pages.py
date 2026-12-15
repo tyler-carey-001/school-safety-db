@@ -75,7 +75,7 @@ def _page(title: str, description: str, path: str, body: str, extra_head: str = 
   @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
   body {{ margin:0; background:{COLORS["paper"]}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS["ink"]}; }}
   a {{ color:{COLORS["ink"]}; }}
-  nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin-right:20px; }}
+  nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin:0 10px; display:inline-block; white-space:nowrap; line-height:1.9; }}
   h1 {{ font-family:'Zilla Slab',Georgia,serif; font-size:32px; font-weight:700; margin:0 0 6px; line-height:1.15; }}
   h2 {{ font-family:'Zilla Slab',Georgia,serif; font-size:20px; font-weight:600; margin:0 0 12px; }}
   section {{ background:{COLORS["card"]}; border:1px solid {COLORS["line"]}; border-radius:10px; padding:20px 22px; margin-bottom:14px; }}
@@ -89,15 +89,22 @@ def _page(title: str, description: str, path: str, body: str, extra_head: str = 
   .chip b {{ display:block; font-family:'Zilla Slab',Georgia,serif; font-size:22px; font-weight:700; line-height:1.1; }}
   .chip span {{ font-size:11px; letter-spacing:0.1em; font-weight:700; color:{COLORS["mutedSolid"]}; }}
   .note {{ background:#EEF1EF; border:1px dashed {COLORS["gray"]}; border-radius:10px; padding:14px 18px; margin-bottom:14px; font-size:13.5px; }}
-  @media print {{ nav {{ display:none; }} body {{ background:#fff; }} }}
+  .skip {{ position:absolute; left:-9999px; top:0; background:#fff; color:#1B2A2F; padding:8px 12px; font-size:14px; font-weight:600; z-index:10; }}
+  .skip:focus {{ left:8px; top:8px; }}
+  :focus-visible {{ outline:3px solid #1B2A2F; outline-offset:2px; }}
+  @media (max-width:560px) {{ .hide-sm {{ display:none; }} table {{ font-size:12.5px; }} th {{ font-size:10px; letter-spacing:0.03em; padding:0 3px 6px; }} td {{ padding:8px 3px; }} }}
+  @media print {{ nav, .skip {{ display:none; }} body {{ background:#fff; }} }}
 </style>
 </head>
 <body>
-<nav style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
+<a class="skip" href="#main">Skip to main content</a>
+<nav aria-label="Main" style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
   <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a><a href="/methodology">How It Works</a>
 </nav>
 <div style="max-width:860px;margin:0 auto;padding:26px 16px 60px;">
+<main id="main">
 {body}
+</main>
   <footer style="font-size:12.5px;color:{COLORS["mutedSolid"]};line-height:1.6;padding:6px 4px;">
     <strong style="color:{COLORS["ink"]};"><a href="/methodology">How we score</a> ·
     <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents most heavily,
@@ -116,6 +123,15 @@ def _money(v) -> str:
     return f"${v:,.0f}" if v is not None else "—"
 
 
+# One-line key printed under every school table. The 70 / 45 cut points are the
+# score_chip color bands in static_pages._score_color, not new thresholds.
+_SCHOOL_TABLE_KEY = (
+    "Score: 70 and up means fewer reported serious incidents than most scored U.S. schools; "
+    "under 45 means more. No score means not enough data. Reporting grade rates how complete "
+    "the school's federal report is, not how safe the school is."
+)
+
+
 def _school_table(rows: list, show_district: bool = False) -> str:
     """Shared school-list table. rows need: nces_school_id, name, grade_low,
     grade_high, enrollment, safety_score, transparency_grade, scoreable
@@ -124,7 +140,7 @@ def _school_table(rows: list, show_district: bool = False) -> str:
     for s in rows:
         grades = f"{_e(s['grade_low'])}–{_e(s['grade_high'])}" if s["grade_low"] and s["grade_high"] else ""
         district_td = (
-            f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(s["district_name"] or "")}</td>'
+            f'<td class="hide-sm" style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(s["district_name"] or "")}</td>'
             if show_district
             else ""
         )
@@ -138,16 +154,18 @@ def _school_table(rows: list, show_district: bool = False) -> str:
             f'<tr><td><a href="/schools/{_e(s["nces_school_id"])}" style="font-weight:600;text-decoration:none;">{_e(s["name"])}</a></td>'
             f"{district_td}"
             f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{grades}</td>'
-            f'<td style="text-align:right;color:{COLORS["mutedSolid"]};font-size:12.5px;">{enroll}</td>'
+            f'<td class="hide-sm" style="text-align:right;color:{COLORS["mutedSolid"]};font-size:12.5px;">{enroll}</td>'
             f'<td style="text-align:right;white-space:nowrap;">{score_cell}</td>'
             f'<td style="text-align:right;font-weight:600;">{_e(s["transparency_grade"] or "")}</td></tr>'
         )
-    district_th = "<th>DISTRICT</th>" if show_district else ""
+    district_th = '<th scope="col" class="hide-sm">DISTRICT</th>' if show_district else ""
     return (
-        f"<table><thead><tr><th>SCHOOL</th>{district_th}<th>GRADES</th>"
-        '<th style="text-align:right;">STUDENTS</th><th style="text-align:right;">SAFETY SCORE</th>'
-        '<th style="text-align:right;">GRADE</th></tr></thead>'
-        f"<tbody>{''.join(trs)}</tbody></table>"
+        f'<div style="overflow-x:auto;"><table><thead><tr><th scope="col">SCHOOL</th>{district_th}<th scope="col">GRADE LEVELS</th>'
+        '<th scope="col" class="hide-sm" style="text-align:right;">STUDENTS</th>'
+        '<th scope="col" style="text-align:right;">SCORE (0-100)</th>'
+        '<th scope="col" style="text-align:right;">REPORTING GRADE</th></tr></thead>'
+        f"<tbody>{''.join(trs)}</tbody></table></div>"
+        f'<p style="font-size:12.5px;line-height:1.5;color:{COLORS["mutedSolid"]};margin:10px 0 0;">{_SCHOOL_TABLE_KEY}</p>'
     )
 
 
@@ -182,13 +200,17 @@ def render_district_page(
 
     chips = [
         f'<div class="chip"><b>{n_schools}</b><span>SCHOOLS</span></div>',
-        f'<div class="chip"><b>{n_scoreable}</b><span>WITH TRUSTED DATA</span></div>',
+        f'<div class="chip"><b>{n_scoreable}</b><span>WITH A SCORE</span></div>',
     ]
     rank_note = ""
     desc_extra = ""
     if geo and geo["rankable"]:
         pct = round(geo["percentile_rank"])
-        chips.append(f'<div class="chip"><b>{pct}</b><span>DISTRICT SAFETY PERCENTILE</span></div>')
+        chips.append(
+            f'<div class="chip"><b>{pct}</b><span>DISTRICT SAFETY PERCENTILE</span>'
+            f'<small style="display:block;font-size:12px;color:{COLORS["mutedSolid"]};margin-top:3px;">'
+            f"Higher than {pct}% of the U.S. districts we ranked</small></div>"
+        )
         desc_extra = f" {display} ranks safer than {pct}% of ranked U.S. districts."
     else:
         # Lead with what IS known. A district where most schools reported
@@ -298,13 +320,17 @@ def render_city_page(
 
     chips = [
         f'<div class="chip"><b>{n_schools}</b><span>SCHOOLS</span></div>',
-        f'<div class="chip"><b>{n_scoreable}</b><span>WITH TRUSTED DATA</span></div>',
+        f'<div class="chip"><b>{n_scoreable}</b><span>WITH A SCORE</span></div>',
     ]
     rank_note = ""
     desc_extra = ""
     if geo and geo["rankable"]:
         pct = round(geo["percentile_rank"])
-        chips.append(f'<div class="chip"><b>{pct}</b><span>CITY SAFETY PERCENTILE</span></div>')
+        chips.append(
+            f'<div class="chip"><b>{pct}</b><span>CITY SAFETY PERCENTILE</span>'
+            f'<small style="display:block;font-size:12px;color:{COLORS["mutedSolid"]};margin-top:3px;">'
+            f"Higher than {pct}% of the U.S. cities we ranked</small></div>"
+        )
         desc_extra = f" {display} ranks safer than {pct}% of ranked U.S. cities."
     else:
         rank_note = (
@@ -508,9 +534,9 @@ def render_state_page(
     <h2>Safest ranked cities in {_e(st_full)}</h2>
     <p style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:0 0 10px;">Percentile is against all ranked U.S.
     cities (higher = safer). Only cities with ≥5 trustworthy-data schools are ranked. Home value is Zillow's ZHVI.</p>
-    <table><thead><tr><th>#</th><th>CITY</th><th style="text-align:right;">SAFETY PCTL</th>
-    <th style="text-align:right;">SCHOOLS</th><th style="text-align:right;">HOME VALUE</th></tr></thead>
-    <tbody>{city_rows(cities)}</tbody></table>
+    <div style="overflow-x:auto;"><table><thead><tr><th scope="col">#</th><th scope="col">CITY</th><th scope="col" style="text-align:right;">SAFETY PCTL</th>
+    <th scope="col" style="text-align:right;">SCHOOLS</th><th scope="col" style="text-align:right;">HOME VALUE</th></tr></thead>
+    <tbody>{city_rows(cities)}</tbody></table></div>
   </section>"""
 
     districts_section = ""
@@ -518,9 +544,9 @@ def render_state_page(
         districts_section = f"""
   <section>
     <h2>Safest ranked districts</h2>
-    <table><thead><tr><th>#</th><th>DISTRICT</th><th style="text-align:right;">SAFETY PCTL</th>
-    <th style="text-align:right;">SCHOOLS</th></tr></thead>
-    <tbody>{district_rows(districts)}</tbody></table>
+    <div style="overflow-x:auto;"><table><thead><tr><th scope="col">#</th><th scope="col">DISTRICT</th><th scope="col" style="text-align:right;">SAFETY PCTL</th>
+    <th scope="col" style="text-align:right;">SCHOOLS</th></tr></thead>
+    <tbody>{district_rows(districts)}</tbody></table></div>
   </section>"""
 
     # Reviewed editorial fragment, if one exists for this state. Loaded from
@@ -536,7 +562,7 @@ def render_state_page(
   data · {_e(year)} collection</p>
   <div class="chips">
     <div class="chip"><b>{n_schools:,}</b><span>SCHOOLS</span></div>
-    <div class="chip"><b>{n_scoreable:,}</b><span>WITH TRUSTED DATA</span></div>
+    <div class="chip"><b>{n_scoreable:,}</b><span>WITH A SCORE</span></div>
     <div class="chip"><b>{len(cities)}</b><span>RANKED CITIES</span></div>
   </div>
   {editorial_section}
@@ -612,8 +638,8 @@ def render_states_index(states: list, year: str) -> str:
   <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0 0 14px;">Safest first — percentile against other
   states, from federally reported serious-incident rates · {_e(year)} collection</p>
   <section>
-    <table><thead><tr><th>#</th><th>STATE</th><th style="text-align:right;">SAFETY PCTL</th>
-    <th style="text-align:right;">SCHOOLS WITH TRUSTED DATA</th></tr></thead><tbody>{trs}</tbody></table>
+    <div style="overflow-x:auto;"><table><thead><tr><th scope="col">#</th><th scope="col">STATE</th><th scope="col" style="text-align:right;">SAFETY PCTL</th>
+    <th scope="col" style="text-align:right;">SCHOOLS WITH A SCORE</th></tr></thead><tbody>{trs}</tbody></table></div>
   </section>
 """
     return _page(title, description, "/states", body)
@@ -652,9 +678,9 @@ _FAQ = [
     (
         "My child's school reported zero incidents. Are you calling it a liar?",
         "No. For a small school a genuine zero is common, and those schools are graded C — not "
-        "evidence of safety, but not implausible either. A D or an E means schools of the same "
-        "size and grade range across the country normally report several incidents, or ten or "
-        "more, and this one reported almost none. That is a statement about the record, not an "
+        "evidence of safety, but not implausible either. A D or an E means even low-reporting "
+        "schools of the same size and grade range across the country report several incidents, "
+        "or ten or more, and this one reported almost none. That is a statement about the record, not an "
         "accusation about the school.",
     ),
     (
@@ -720,7 +746,7 @@ def render_methodology_page(reference_table: str = "") -> str:
 
   <section>
     <h2>The transparency grade — and why most schools have no score</h2>
-    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">The most dangerous number in school data is a zero
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">The most misleading number in school data is a zero
     that never happened. So before scoring a school we ask a narrower, answerable question:
     <strong>does this school's own report support any claim about its safety?</strong></p>
     <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">For every school we build a comparison group of the
@@ -734,18 +760,18 @@ def render_methodology_page(reference_table: str = "") -> str:
     state.</strong> The share of schools reporting nothing ranges from 13% in Georgia to 96% in Puerto Rico. Those
     are differences in reporting behavior, not in child safety, and hiding them behind a state-level baseline
     would be the opposite of what this site is for.</p>
-    <table style="margin:6px 0 10px;">
-      <thead><tr><th>GRADE</th><th>MEANS</th></tr></thead>
+    <div style="overflow-x:auto;"><table style="margin:6px 0 10px;">
+      <thead><tr><th scope="col">GRADE</th><th scope="col">MEANS</th></tr></thead>
       <tbody>
         <tr><td><strong>A</strong></td><td>Reported every federal category, at a rate in line with peers.</td></tr>
         <tr><td><strong>B</strong></td><td>Reported in line with peers, but one or more categories are missing.</td></tr>
         <tr><td><strong>C</strong></td><td>Reported almost nothing — but at this school's size a genuine zero is
           common enough that we can't call it implausible. <em>Not evidence of safety.</em></td></tr>
-        <tr><td><strong>D</strong></td><td>Reported almost nothing, and schools its size normally report at least 3.</td></tr>
-        <tr><td><strong>E</strong></td><td>Reported almost nothing, and schools its size normally report 10 or more.</td></tr>
+        <tr><td><strong>D</strong></td><td>Reported almost nothing, and even low-reporting schools its size report at least 3.</td></tr>
+        <tr><td><strong>E</strong></td><td>Reported almost nothing, and even low-reporting schools its size report 10 or more.</td></tr>
         <tr><td><strong>F</strong></td><td>No usable record at all.</td></tr>
       </tbody>
-    </table>
+    </table></div>
     <p style="font-size:14px;line-height:1.6;margin:0;"><strong>A safety score is published only for A and B.</strong>
     A school that filed nothing scores near-zero on incident rate, so scoring it would rank it among the safest in
     the country. About 42% of schools therefore have no score — that is the method working, not a gap in it.</p>
@@ -755,7 +781,7 @@ def render_methodology_page(reference_table: str = "") -> str:
     <h2>The bar, in actual numbers</h2>
     <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">These are the reference rates the grades above were
     computed from — incidents per 1,000 students, at the 25th percentile of reporting peers. Anyone can reproduce
-    them from the public CRDC file. A school is under-reporting when it files less than a quarter of what its own
+    them from the public CRDC file. We treat a record as too thin when the school files less than a quarter of what its own
     row here implies for its enrollment.</p>
     {reference_table}
     <p style="font-size:13px;line-height:1.6;color:{COLORS["mutedSolid"]};margin:8px 0 0;">Read across: a
@@ -766,8 +792,9 @@ def render_methodology_page(reference_table: str = "") -> str:
 
   <section>
     <h2>City and state rankings</h2>
-    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">City, district, and state pages aggregate the raw
-    serious-incident rates of their schools (never averaging percentiles, which is statistically invalid) and rank
+    <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">City, district, and state pages aggregate the
+    size-adjusted serious-incident rates of their scored schools (simple average), never averaging percentiles,
+    which is statistically invalid, and rank
     each geography against its own peers. A city is only ranked when at least 5 of its schools have trustworthy
     data — we show "why no ranking" honestly instead of ranking on thin evidence. City pages also show Zillow's
     typical home value, so safety can be weighed against price — see the
@@ -808,7 +835,7 @@ def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: 
     most credibility-building artifact on the site: a reader can reproduce it
     from the public CRDC file in ten lines of pandas.
     """
-    head = "".join(f'<th style="text-align:right;">{a:,}</th>' for a in anchors)
+    head = "".join(f'<th scope="col" style="text-align:right;">{a:,}</th>' for a in anchors)
     body = "".join(
         "<tr><td style='font-weight:600;'>{}</td>{}</tr>".format(
             _e(level.title()),
@@ -822,10 +849,10 @@ def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: 
         for level, values in rows
     )
     return (
-        f"<table><thead><tr><th>SCHOOL TYPE</th>{head}</tr>"
+        f'<div style="overflow-x:auto;"><table><thead><tr><th scope="col">SCHOOL TYPE</th>{head}</tr>'
         "<tr><th></th>"
-        + "".join('<th style="text-align:right;font-weight:400;">students</th>' for _ in anchors)
-        + f"</tr></thead><tbody>{body}</tbody></table>"
+        + "".join('<th scope="col" style="text-align:right;font-weight:400;">students</th>' for _ in anchors)
+        + f"</tr></thead><tbody>{body}</tbody></table></div>"
     )
 
 
@@ -1068,13 +1095,13 @@ def render_rankings_page(level, state, rows, year, states_with_rankings=None) ->
             + "</tr>"
             for i, r in enumerate(rows, 1)
         )
-        state_th = "<th>STATE</th>" if show_state_col else ""
-        zhvi_th = '<th style="text-align:right;">HOME VALUE</th>' if level == "cities" else ""
+        state_th = '<th scope="col">STATE</th>' if show_state_col else ""
+        zhvi_th = '<th scope="col" style="text-align:right;">HOME VALUE</th>' if level == "cities" else ""
         body_rows = (
-            f"<table><thead><tr><th>#</th><th>{_LEVEL_SINGULAR[level].upper()}</th>{state_th}"
-            '<th style="text-align:right;">SAFETY PCTL</th>'
-            f'<th style="text-align:right;">SCHOOLS SCORED</th>{zhvi_th}</tr></thead>'
-            f"<tbody>{trs}</tbody></table>"
+            f'<div style="overflow-x:auto;"><table><thead><tr><th scope="col">#</th><th scope="col">{_LEVEL_SINGULAR[level].upper()}</th>{state_th}'
+            '<th scope="col" style="text-align:right;">SAFETY PCTL</th>'
+            f'<th scope="col" style="text-align:right;">SCHOOLS SCORED</th>{zhvi_th}</tr></thead>'
+            f"<tbody>{trs}</tbody></table></div>"
         )
 
     others = " · ".join(
@@ -1175,9 +1202,9 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
   didn't report instead of a percentile.</p>
   <section>
     <h2>By state</h2>
-    <table><thead><tr><th>STATE</th>
-    <th style="text-align:right;">{_e(label.upper())}</th></tr></thead>
-    <tbody>{rows}</tbody></table>
+    <div style="overflow-x:auto;"><table><thead><tr><th scope="col">STATE</th>
+    <th scope="col" style="text-align:right;">{_e(label.upper())}</th></tr></thead>
+    <tbody>{rows}</tbody></table></div>
   </section>
 """
     return _page(
@@ -1220,11 +1247,11 @@ def render_affordable_safe_guide(rows: list, year: str) -> str:
     )
     table = (
         (
-            "<table><thead><tr><th>#</th><th>CITY</th><th>STATE</th>"
-            '<th style="text-align:right;">SAFETY PCTL</th>'
-            '<th style="text-align:right;">TYPICAL HOME VALUE</th>'
-            '<th style="text-align:right;">SCHOOLS SCORED</th></tr></thead>'
-            f"<tbody>{trs}</tbody></table>"
+            '<div style="overflow-x:auto;"><table><thead><tr><th scope="col">#</th><th scope="col">CITY</th><th scope="col">STATE</th>'
+            '<th scope="col" style="text-align:right;">SAFETY PCTL</th>'
+            '<th scope="col" style="text-align:right;">TYPICAL HOME VALUE</th>'
+            '<th scope="col" style="text-align:right;">SCHOOLS SCORED</th></tr></thead>'
+            f"<tbody>{trs}</tbody></table></div>"
         )
         if rows
         else (

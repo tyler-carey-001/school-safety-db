@@ -11,7 +11,7 @@ import {
 import { T } from "../styles/tokens.js";
 
 // Top-N ranked leaderboard bar chart — same recharts skeleton as
-// PeerCompareChart, but every bar is uniformly `color` (no single
+// the old peer-comparison chart, but every bar is uniformly `color` (no single
 // "This school" entry to highlight; every row here is a ranked entry).
 export default function LeaderboardChart({ data, color }) {
   return (

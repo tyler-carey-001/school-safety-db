@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { T } from "../styles/tokens.js";
+import { T, scoreColor } from "../styles/tokens.js";
 import { US_STATES } from "../constants.js";
 import { searchSchools, searchSchoolsMap } from "../api.js";
 import PageShell from "../components/PageShell.jsx";
@@ -16,13 +16,60 @@ const LEVELS = [
   ["high", "High"],
 ];
 
-// "safest"/"least_safe" must match SORT_ORDERS in web/queries.py.
+// The values "safest"/"least_safe" must match SORT_ORDERS in web/queries.py.
+// Only the labels are worded for readers.
 const SORTS = [
   ["relevance", "Best match"],
-  ["safest", "Safest first"],
-  ["least_safe", "Least safe first"],
+  ["safest", "Highest score first"],
+  ["least_safe", "Lowest score first"],
   ["name", "Name (A-Z)"],
 ];
+
+// Swatch colours come from scoreColor so the legend can never drift from the
+// chips and map markers it explains.
+const LEGEND = [
+  [scoreColor(70), "70 and up: fewer reported incidents than most schools"],
+  [scoreColor(45), "45 to 69: middle"],
+  [scoreColor(0), "Under 45: more reported incidents than most"],
+  [scoreColor(null), "No score: not enough data"],
+];
+
+function ScoreLegend() {
+  return (
+    <p
+      data-testid="score-legend"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "4px 14px",
+        fontSize: 12.5,
+        color: T.mutedSolid,
+        margin: "0 0 12px",
+      }}
+    >
+      {LEGEND.map(([color, text]) => (
+        <span key={text} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span
+            aria-hidden="true"
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 3,
+              background: color,
+              display: "inline-block",
+              flexShrink: 0,
+            }}
+          />
+          {text}
+        </span>
+      ))}
+      <a href="/methodology" style={{ color: T.ink, fontWeight: 600 }}>
+        What the score means
+      </a>
+    </p>
+  );
+}
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -128,11 +175,19 @@ export default function SearchPage() {
         Find a school
       </h1>
 
+      {!q.trim() && !state && (
+        <p style={{ fontSize: 15, lineHeight: 1.5, color: T.ink, margin: "0 0 18px" }}>
+          Safety scores for U.S. public schools, built from federal incident reports for the 2021-22 school
+          year. A higher score means fewer reported serious incidents.
+        </p>
+      )}
+
       <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="School, district, or city name…"
+          placeholder="School, district, or city (e.g. Sparks)"
+          aria-label="Search by school, district or city"
           style={{
             flex: "1 1 260px",
             padding: "10px 14px",
@@ -145,6 +200,7 @@ export default function SearchPage() {
         <select
           value={state}
           onChange={(e) => setState(e.target.value)}
+          aria-label="State"
           style={{
             padding: "10px 14px",
             fontSize: 15,
@@ -206,6 +262,7 @@ export default function SearchPage() {
               <button
                 key={v}
                 onClick={() => setView(v)}
+                aria-pressed={view === v}
                 style={{
                   padding: "10px 16px",
                   fontSize: 14,
@@ -224,11 +281,19 @@ export default function SearchPage() {
       </div>
 
       {searched && results.length === 0 && (
-        <p style={{ color: T.mutedSolid }}>No schools matched that search yet.</p>
+        <p role="status" aria-live="polite" style={{ color: T.mutedSolid }}>
+          No schools matched that search yet.
+        </p>
       )}
 
+      {searched && results.length > 0 && <ScoreLegend />}
+
       {searched && results.length > 0 && view === "list" && (
-        <p style={{ fontSize: 13.5, color: T.mutedSolid, margin: "0 0 12px" }}>
+        <p
+          role="status"
+          aria-live="polite"
+          style={{ fontSize: 13.5, color: T.mutedSolid, margin: "0 0 12px" }}
+        >
           {results.length < total
             ? `Showing ${results.length} of ${total.toLocaleString()} matching schools`
             : `${total.toLocaleString()} matching ${total === 1 ? "school" : "schools"}`}
@@ -240,11 +305,15 @@ export default function SearchPage() {
           {/* State the map's own coverage rather than the list's — the two
               differ whenever a school lacks coordinates or the cap kicks in,
               and an unexplained gap reads as missing data. */}
-          <p style={{ fontSize: 13.5, color: T.mutedSolid, margin: "0 0 12px" }}>
+          <p
+            role="status"
+            aria-live="polite"
+            style={{ fontSize: 13.5, color: T.mutedSolid, margin: "0 0 12px" }}
+          >
             {!mapData
               ? "Loading map…"
               : mapData.truncated
-                ? `Showing the first ${mapData.plotted.toLocaleString()} of ${mapData.total.toLocaleString()} matching schools — narrow your search to map them all`
+                ? `Showing the first ${mapData.plotted.toLocaleString()} of ${mapData.total.toLocaleString()} matching schools. Narrow your search to map them all.`
                 : mapData.plotted < mapData.total
                   ? `Mapping ${mapData.plotted.toLocaleString()} of ${mapData.total.toLocaleString()} matching schools (${(mapData.total - mapData.plotted).toLocaleString()} have no location on file)`
                   : `Mapping all ${mapData.plotted.toLocaleString()} matching ${mapData.plotted === 1 ? "school" : "schools"}`}
@@ -255,35 +324,38 @@ export default function SearchPage() {
 
       {view === "list" && (
         <div>
-          {results.map((r) => (
-            <Link
-              key={r.nces_school_id}
-              to={`/schools/${r.nces_school_id}`}
-              style={{ textDecoration: "none", color: "inherit" }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  background: T.card,
-                  border: `1px solid ${T.line}`,
-                  borderRadius: 10,
-                  padding: "14px 18px",
-                  marginBottom: 10,
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 15.5 }}>{r.name}</div>
-                  <div style={{ fontSize: 13, color: T.mutedSolid }}>
-                    {r.district_name}
-                    {r.city ? ` · ${r.city}, ${r.state}` : ""}
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {results.map((r) => (
+              <li key={r.nces_school_id}>
+                <Link
+                  to={`/schools/${r.nces_school_id}`}
+                  style={{ display: "block", textDecoration: "none", color: "inherit", marginBottom: 10 }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 12,
+                      background: T.card,
+                      border: `1px solid ${T.line}`,
+                      borderRadius: 10,
+                      padding: "14px 18px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 15.5 }}>{r.name}</div>
+                      <div style={{ fontSize: 13, color: T.mutedSolid }}>
+                        {r.district_name}
+                        {r.city ? ` · ${r.city}, ${r.state}` : ""}
+                      </div>
+                    </div>
+                    <ScoreChip score={r.safety_score} scoreable={r.scoreable} />
                   </div>
-                </div>
-                <ScoreChip score={r.safety_score} scoreable={r.scoreable} />
-              </div>
-            </Link>
-          ))}
+                </Link>
+              </li>
+            ))}
+          </ul>
 
           {hasMore && (
             <button

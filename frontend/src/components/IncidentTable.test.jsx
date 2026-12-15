@@ -18,9 +18,9 @@ describe("IncidentTable", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
-    ).toEqual(["CATEGORY", "COUNT", "TIER"]);
-    // header row + 3 data rows
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    ).toEqual(["TYPE OF INCIDENT", "REPORTED BY SCHOOL", "SEVERITY"]);
+    // header row + 5 data rows (blank categories are shown, not dropped)
+    expect(within(table).getAllByRole("row")).toHaveLength(6);
   });
 
   it("shows label, count and the short tier name in each row", () => {
@@ -29,8 +29,9 @@ describe("IncidentTable", () => {
       within(screen.getByText(label).closest("tr"))
         .getAllByRole("cell")
         .map((td) => td.textContent);
-    expect(cells("Physical attack with weapon")).toEqual(["Physical attack with weapon", "2", "Serious"]);
-    expect(cells("Fights")).toEqual(["Fights", "14", "Moderate"]);
+    expect(cells("Physical attack with weapon")).toEqual(["2", "Serious"]);
+    expect(cells("Fights")).toEqual(["14", "Moderate"]);
+    expect(screen.getByRole("rowheader", { name: "Fights" })).toBeInTheDocument();
   });
 
   it("keeps a real zero count", () => {
@@ -40,11 +41,19 @@ describe("IncidentTable", () => {
     expect(within(row).getByText("Minor")).toBeInTheDocument();
   });
 
-  it("hides categories the source does not collect (null or missing count)", () => {
+  it("shows a blank category as 'no figure', never as a zero", () => {
     render(<IncidentTable rows={ROWS} />);
-    expect(screen.queryByText("Hate crimes")).not.toBeInTheDocument();
-    expect(screen.queryByText("Threats")).not.toBeInTheDocument();
+    for (const label of ["Hate crimes", "Threats"]) {
+      const row = screen.getByText(label).closest("tr");
+      expect(within(row).getByText("no figure")).toBeInTheDocument();
+      expect(within(row).queryByText("0")).not.toBeInTheDocument();
+    }
     expect(screen.queryByText("null")).not.toBeInTheDocument();
+  });
+
+  it("says that a zero is what the school reported", () => {
+    render(<IncidentTable rows={ROWS} />);
+    expect(screen.getByText(/A 0 means the school reported none/)).toBeInTheDocument();
   });
 
   it("shows an empty state when there are no rows", () => {

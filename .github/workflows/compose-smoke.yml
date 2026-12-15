@@ -1,0 +1,31 @@
+name: compose-smoke
+
+# Proves the one-command local run: a clean checkout, `make up`, then
+# scripts/smoke.sh against the running stack (sample data only).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: compose-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  make-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: make up
+        run: make up
+      - name: smoke checks
+        run: make smoke
+      - name: stack logs
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: make down
+        if: always()
+        run: make down

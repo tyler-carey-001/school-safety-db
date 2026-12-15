@@ -81,7 +81,9 @@ def _aggregate(df: pd.DataFrame, group_cols: list[str], display_col: str, min_sc
     return out
 
 
-def compute_state_rankings(df: pd.DataFrame, school_year: str, min_scoreable: int = MIN_RANKABLE_SCOREABLE) -> pd.DataFrame:
+def compute_state_rankings(
+    df: pd.DataFrame, school_year: str, min_scoreable: int = MIN_RANKABLE_SCOREABLE
+) -> pd.DataFrame:
     out = _aggregate(df, ["state"], "state", min_scoreable)
     out["level"] = "state"
     out["geo_key"] = ""
@@ -90,7 +92,9 @@ def compute_state_rankings(df: pd.DataFrame, school_year: str, min_scoreable: in
     return out
 
 
-def compute_district_rankings(df: pd.DataFrame, school_year: str, min_scoreable: int = MIN_RANKABLE_SCOREABLE) -> pd.DataFrame:
+def compute_district_rankings(
+    df: pd.DataFrame, school_year: str, min_scoreable: int = MIN_RANKABLE_SCOREABLE
+) -> pd.DataFrame:
     out = _aggregate(df, ["state", "nces_lea_id"], "district_name", min_scoreable)
     out["level"] = "district"
     out["geo_key"] = out["nces_lea_id"]
@@ -99,7 +103,10 @@ def compute_district_rankings(df: pd.DataFrame, school_year: str, min_scoreable:
 
 
 def compute_city_rankings(
-    df: pd.DataFrame, school_year: str, zhvi_df: pd.DataFrame | None, min_scoreable: int = MIN_RANKABLE_SCOREABLE
+    df: pd.DataFrame,
+    school_year: str,
+    zhvi_df: pd.DataFrame | None,
+    min_scoreable: int = MIN_RANKABLE_SCOREABLE,
 ) -> pd.DataFrame:
     df = df.copy()
     df["city_norm"] = df["city"].fillna("").str.strip().str.upper()
@@ -120,9 +127,9 @@ def compute_city_rankings(
     if zhvi_df is not None and not zhvi_df.empty:
         z = zhvi_df[["state", "city_norm", "zhvi_latest", "zhvi_month"]].copy()
         # geo_key for city level IS city_norm — join on (state, geo_key) == (state, city_norm).
-        out = out.merge(
-            z, left_on=["state", "geo_key"], right_on=["state", "city_norm"], how="left"
-        ).drop(columns=["city_norm"])
+        out = out.merge(z, left_on=["state", "geo_key"], right_on=["state", "city_norm"], how="left").drop(
+            columns=["city_norm"]
+        )
     else:
         out["zhvi_latest"] = np.nan
         out["zhvi_month"] = None
@@ -133,9 +140,7 @@ def compute_city_rankings(
     # not among cities that happen to have enough scored schools.
     out["affordability_percentile"] = np.nan
     zmask = out["zhvi_latest"].notna()
-    out.loc[zmask, "affordability_percentile"] = (
-        100 * (1 - out.loc[zmask, "zhvi_latest"].rank(pct=True))
-    )
+    out.loc[zmask, "affordability_percentile"] = 100 * (1 - out.loc[zmask, "zhvi_latest"].rank(pct=True))
 
     return out
 
@@ -177,7 +182,9 @@ def compute_all_rankings(conn, school_year: str, min_scoreable: int = MIN_RANKAB
     result["zhvi_match"] = {
         "matched": matched_among_rankable,
         "total_rankable_cities": total_rankable_cities,
-        "match_rate": (100 * matched_among_rankable / total_rankable_cities) if total_rankable_cities else 0.0,
+        "match_rate": (100 * matched_among_rankable / total_rankable_cities)
+        if total_rankable_cities
+        else 0.0,
     }
     return result
 
@@ -188,9 +195,19 @@ def upsert_geo_rankings(conn, level: str, school_year: str, df: pd.DataFrame) ->
     conn.execute("DELETE FROM geo_rankings WHERE level = ? AND school_year = ?", (level, school_year))
 
     cols = [
-        "level", "school_year", "state", "geo_key", "display_name",
-        "n_schools", "n_scoreable", "avg_serious_per_1k", "percentile_rank",
-        "rankable", "zhvi_latest", "zhvi_month", "affordability_percentile",
+        "level",
+        "school_year",
+        "state",
+        "geo_key",
+        "display_name",
+        "n_schools",
+        "n_scoreable",
+        "avg_serious_per_1k",
+        "percentile_rank",
+        "rankable",
+        "zhvi_latest",
+        "zhvi_month",
+        "affordability_percentile",
         "method_version",
     ]
     records = df[cols].where(pd.notna(df[cols]), None).to_dict("records")

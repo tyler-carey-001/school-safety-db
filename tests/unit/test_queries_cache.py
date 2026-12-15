@@ -23,8 +23,7 @@ def populated(seeded_schools):
     conn.executemany(
         "INSERT INTO schools (nces_school_id, nces_lea_id, name, district_name, state, city, "
         "grade_low, grade_high) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [("030000300001", "0300003", "Unscored Elementary", "Lonely District",
-          "AZ", "Phoenix", "KG", "05")],
+        [("030000300001", "0300003", "Unscored Elementary", "Lonely District", "AZ", "Phoenix", "KG", "05")],
     )
 
     conn.executemany(
@@ -34,7 +33,7 @@ def populated(seeded_schools):
             ("010000100001", YEAR, "ARREST", 8, "reported"),
             ("010000100001", YEAR, "ATTACK_NOWEAPON", 20, "reported"),
             ("010000100001", YEAR, "BULLYING", 5, "reported"),
-            ("010000100001", YEAR, "OSS", 40, "reported"),        # tier 0: excluded from rows
+            ("010000100001", YEAR, "OSS", 40, "reported"),  # tier 0: excluded from rows
             ("010000100001", YEAR, "HOMICIDE", None, "missing"),  # must stay None
             ("010000100002", YEAR, "ARREST", 0, "reported"),
             ("010000100002", YEAR, "ATTACK_NOWEAPON", 0, "reported"),

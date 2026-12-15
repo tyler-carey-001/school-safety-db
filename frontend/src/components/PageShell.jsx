@@ -17,8 +17,12 @@ export default function PageShell({ children, showBack = false }) {
       `}</style>
       <nav
         style={{
-          borderBottom: `1px solid ${T.line}`, background: T.card,
-          padding: "14px 16px", display: "flex", gap: 20, justifyContent: "center",
+          borderBottom: `1px solid ${T.line}`,
+          background: T.card,
+          padding: "14px 16px",
+          display: "flex",
+          gap: 20,
+          justifyContent: "center",
         }}
       >
         {NAV_LINKS.map((l) => (

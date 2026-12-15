@@ -125,9 +125,7 @@ def affordable_safe(
 ):
     conn = get_conn()
     try:
-        results = queries.get_affordable_safe(
-            conn, school_year, state, price_percentile_max, min(limit, 100)
-        )
+        results = queries.get_affordable_safe(conn, school_year, state, price_percentile_max, min(limit, 100))
         for i, r in enumerate(results, start=1):
             r["rank"] = i
         resolved_year = results[0]["school_year"] if results else school_year

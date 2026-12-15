@@ -40,11 +40,13 @@ def legacy_df_for(wide: pd.DataFrame) -> pd.DataFrame:
     single TOT_ENR column would not exercise the same path.
     """
     enr = wide["enrollment"].fillna(0)
-    return pd.DataFrame({
-        "COMBOKEY": wide["COMBOKEY"],
-        "TOT_ENR_M": (enr // 2).astype(int).astype(str),
-        "TOT_ENR_F": (enr - enr // 2).astype(int).astype(str),
-    })
+    return pd.DataFrame(
+        {
+            "COMBOKEY": wide["COMBOKEY"],
+            "TOT_ENR_M": (enr // 2).astype(int).astype(str),
+            "TOT_ENR_F": (enr - enr // 2).astype(int).astype(str),
+        }
+    )
 
 
 # ---------------------------------------------------------------- parity
@@ -57,16 +59,52 @@ def parity_rows():
     (shrinkage flag), a partial reporter, and a single-school district."""
     return [
         # id,                enr,   serious,       moderate,       minor
-        {"COMBOKEY": "010000100001", "enrollment": 1000.0, "ARREST": 8.0, "ATTACK_NOWEAPON": 20.0, "BULLYING": 5.0},
-        {"COMBOKEY": "010000100002", "enrollment": 1200.0, "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
-        {"COMBOKEY": "010000100003", "enrollment": 900.0, "ARREST": 12.0, "ATTACK_NOWEAPON": 30.0, "BULLYING": 9.0},
-        {"COMBOKEY": "010000100004", "enrollment": 150.0, "ARREST": 1.0, "ATTACK_NOWEAPON": 2.0, "BULLYING": 1.0},
+        {
+            "COMBOKEY": "010000100001",
+            "enrollment": 1000.0,
+            "ARREST": 8.0,
+            "ATTACK_NOWEAPON": 20.0,
+            "BULLYING": 5.0,
+        },
+        {
+            "COMBOKEY": "010000100002",
+            "enrollment": 1200.0,
+            "ARREST": 0.0,
+            "ATTACK_NOWEAPON": 0.0,
+            "BULLYING": 0.0,
+        },
+        {
+            "COMBOKEY": "010000100003",
+            "enrollment": 900.0,
+            "ARREST": 12.0,
+            "ATTACK_NOWEAPON": 30.0,
+            "BULLYING": 9.0,
+        },
+        {
+            "COMBOKEY": "010000100004",
+            "enrollment": 150.0,
+            "ARREST": 1.0,
+            "ATTACK_NOWEAPON": 2.0,
+            "BULLYING": 1.0,
+        },
         # partial reporter: minor module entirely missing
         {"COMBOKEY": "010000100005", "enrollment": 600.0, "ARREST": 3.0, "ATTACK_NOWEAPON": 4.0},
         # sole school in its own district (the charter shape)
-        {"COMBOKEY": "020000200001", "enrollment": 863.0, "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
+        {
+            "COMBOKEY": "020000200001",
+            "enrollment": 863.0,
+            "ARREST": 0.0,
+            "ATTACK_NOWEAPON": 0.0,
+            "BULLYING": 0.0,
+        },
         # below MIN_ENROLLMENT
-        {"COMBOKEY": "020000200002", "enrollment": 10.0, "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
+        {
+            "COMBOKEY": "020000200002",
+            "enrollment": 10.0,
+            "ARREST": 0.0,
+            "ATTACK_NOWEAPON": 0.0,
+            "BULLYING": 0.0,
+        },
     ]
 
 
@@ -100,11 +138,21 @@ def test_the_whole_grade_scale_is_reachable(parity_rows):
     any letter unreachable again would be the same bug wearing new numbers."""
     rows = list(parity_rows) + [
         # big and silent against a real peer bar -> E
-        {"COMBOKEY": "030000300001", "enrollment": 3000.0,
-         "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
+        {
+            "COMBOKEY": "030000300001",
+            "enrollment": 3000.0,
+            "ARREST": 0.0,
+            "ATTACK_NOWEAPON": 0.0,
+            "BULLYING": 0.0,
+        },
         # mid-size and silent -> D
-        {"COMBOKEY": "030000300002", "enrollment": 500.0,
-         "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
+        {
+            "COMBOKEY": "030000300002",
+            "enrollment": 500.0,
+            "ARREST": 0.0,
+            "ATTACK_NOWEAPON": 0.0,
+            "BULLYING": 0.0,
+        },
     ]
     rates = pd.Series(10.0, index=[r["COMBOKEY"] for r in rows])
     out = scoring.compute_scores(make_wide(rows), YEAR, peer_rates=rates)
@@ -148,7 +196,8 @@ def test_load_scoring_frame_adds_columns_for_never_loaded_categories(seeded_scho
     conn = seeded_schools
     conn.execute(
         "INSERT INTO incidents (nces_school_id, school_year, source_id, category_code, count, count_status) "
-        "VALUES ('010000100001', ?, 'CRDC', 'ARREST', 3, 'reported')", (YEAR,),
+        "VALUES ('010000100001', ?, 'CRDC', 'ARREST', 3, 'reported')",
+        (YEAR,),
     )
     conn.commit()
 
@@ -196,7 +245,8 @@ def test_dry_run_writes_nothing(seeded_schools):
     conn = seeded_schools
     conn.execute(
         "INSERT INTO incidents (nces_school_id, school_year, source_id, category_code, count, count_status) "
-        "VALUES ('010000100001', ?, 'CRDC', 'ARREST', 3, 'reported')", (YEAR,),
+        "VALUES ('010000100001', ?, 'CRDC', 'ARREST', 3, 'reported')",
+        (YEAR,),
     )
     conn.commit()
 
@@ -277,14 +327,31 @@ def test_v1_0_0_flags_a_silent_single_school_district():
     itself — grade A and the top safety score in the pool. v1.0.0 never
     references the district, so being alone in one buys nothing.
     """
-    wide = make_wide([
-        {"COMBOKEY": "170141000001", "enrollment": 863.0,
-         "ARREST": 0.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 0.0},
-        {"COMBOKEY": "170993000001", "enrollment": 4384.0,
-         "ARREST": 16.0, "ATTACK_NOWEAPON": 40.0, "BULLYING": 12.0},
-        {"COMBOKEY": "170993000002", "enrollment": 1200.0,
-         "ARREST": 9.0, "ATTACK_NOWEAPON": 25.0, "BULLYING": 7.0},
-    ])
+    wide = make_wide(
+        [
+            {
+                "COMBOKEY": "170141000001",
+                "enrollment": 863.0,
+                "ARREST": 0.0,
+                "ATTACK_NOWEAPON": 0.0,
+                "BULLYING": 0.0,
+            },
+            {
+                "COMBOKEY": "170993000001",
+                "enrollment": 4384.0,
+                "ARREST": 16.0,
+                "ATTACK_NOWEAPON": 40.0,
+                "BULLYING": 12.0,
+            },
+            {
+                "COMBOKEY": "170993000002",
+                "enrollment": 1200.0,
+                "ARREST": 9.0,
+                "ATTACK_NOWEAPON": 25.0,
+                "BULLYING": 7.0,
+            },
+        ]
+    )
     # A modest peer bar: 10 incidents per 1,000 students.
     rates = pd.Series(10.0, index=wide["COMBOKEY"])
     out = scoring.compute_scores(wide, YEAR, peer_rates=rates).set_index("nces_school_id")
@@ -307,13 +374,19 @@ def test_v1_0_0_does_not_reward_a_missing_module():
     schools below tied. They must not tie now — the incomplete one reports
     fewer categories and cannot outrank the complete one.
     """
-    wide = make_wide([
-        {"COMBOKEY": "010000100001", "enrollment": 1000.0,
-         "ARREST": 2.0, "ATTACK_NOWEAPON": 0.0, "BULLYING": 1.0},
-        # same, but the moderate module is missing rather than a reported zero
-        {"COMBOKEY": "010000100002", "enrollment": 1000.0,
-         "ARREST": 2.0, "BULLYING": 1.0},
-    ])
+    wide = make_wide(
+        [
+            {
+                "COMBOKEY": "010000100001",
+                "enrollment": 1000.0,
+                "ARREST": 2.0,
+                "ATTACK_NOWEAPON": 0.0,
+                "BULLYING": 1.0,
+            },
+            # same, but the moderate module is missing rather than a reported zero
+            {"COMBOKEY": "010000100002", "enrollment": 1000.0, "ARREST": 2.0, "BULLYING": 1.0},
+        ]
+    )
     rates = pd.Series(2.0, index=wide["COMBOKEY"])
     out = scoring.compute_scores(wide, YEAR, peer_rates=rates).set_index("nces_school_id")
 

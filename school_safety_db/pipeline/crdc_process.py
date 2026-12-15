@@ -41,8 +41,8 @@ import pandas as pd
 # question, -11 ~ suppressed elsewhere. Verified against real 2021-22 school
 # module CSVs: -9 and -5 both show up as reserve codes across offense/HB
 # columns; neither is a legitimate count.
-SUPPRESSED_CODES = {-11}          # privacy-masked: school DID report
-MISSING_IF_NEGATIVE = True        # every other negative -> 'missing'
+SUPPRESSED_CODES = {-11}  # privacy-masked: school DID report
+MISSING_IF_NEGATIVE = True  # every other negative -> 'missing'
 
 # Indicator (Yes/No) columns that get converted to 1/0 before COLUMN_MAP
 # matching runs — CRDC reports homicide as a Yes/No flag per school rather
@@ -78,46 +78,58 @@ INDICATOR_COLUMNS = {"SCH_HOMICIDE_IND"}
 #     precise unique-student count.
 COLUMN_MAP = {
     # tier 3 — serious / hard to hide
-    "HOMICIDE":         [r"^SCH_HOMICIDE_IND$"],
-    "SEX_ASSAULT":      [r"^SCH_OFFENSE_RAPE$", r"^SCH_OFFENSE_BATT$"],
-    "ROBBERY_WEAPON":   [r"^SCH_OFFENSE_ROBWW$"],
-    "ATTACK_WEAPON":    [r"^SCH_OFFENSE_ATTWW$"],
-    "THREAT_WEAPON":    [r"^SCH_OFFENSE_THRWW$"],
-    "FIREARM_POSSESS":  [r"^SCH_OFFENSE_POSSWX$"],
-    "ARREST":           [r"^TOT_DISCWODIS_ARR_[MF]$", r"^TOT_DISCWDIS_ARR_IDEA_[MF]$"],
-    "LE_REFERRAL":      [r"^TOT_DISCWODIS_REF_[MF]$", r"^TOT_DISCWDIS_REF_IDEA_[MF]$"],
+    "HOMICIDE": [r"^SCH_HOMICIDE_IND$"],
+    "SEX_ASSAULT": [r"^SCH_OFFENSE_RAPE$", r"^SCH_OFFENSE_BATT$"],
+    "ROBBERY_WEAPON": [r"^SCH_OFFENSE_ROBWW$"],
+    "ATTACK_WEAPON": [r"^SCH_OFFENSE_ATTWW$"],
+    "THREAT_WEAPON": [r"^SCH_OFFENSE_THRWW$"],
+    "FIREARM_POSSESS": [r"^SCH_OFFENSE_POSSWX$"],
+    "ARREST": [r"^TOT_DISCWODIS_ARR_[MF]$", r"^TOT_DISCWDIS_ARR_IDEA_[MF]$"],
+    "LE_REFERRAL": [r"^TOT_DISCWODIS_REF_[MF]$", r"^TOT_DISCWDIS_REF_IDEA_[MF]$"],
     # tier 2 — moderate
-    "ATTACK_NOWEAPON":  [r"^SCH_OFFENSE_ATTWOW$"],
-    "THREAT_NOWEAPON":  [r"^SCH_OFFENSE_THRWOW$"],
+    "ATTACK_NOWEAPON": [r"^SCH_OFFENSE_ATTWOW$"],
+    "THREAT_NOWEAPON": [r"^SCH_OFFENSE_THRWOW$"],
     "ROBBERY_NOWEAPON": [r"^SCH_OFFENSE_ROBWOW$"],
-    "SEX_HARASSMENT":   [r"^SCH_HBALLEGATIONS_SEX$"],
-    "HATE_BIAS":        [r"^SCH_HBALLEGATIONS_RAC$", r"^SCH_HBALLEGATIONS_DIS$"],
+    "SEX_HARASSMENT": [r"^SCH_HBALLEGATIONS_SEX$"],
+    "HATE_BIAS": [r"^SCH_HBALLEGATIONS_RAC$", r"^SCH_HBALLEGATIONS_DIS$"],
     # tier 1 — minor / context (denominator) — see overcount caveat above
-    "BULLYING":         [r"^TOT_HBREPORTED_(SEX|RAC|DIS)_[MF]$"],
+    "BULLYING": [r"^TOT_HBREPORTED_(SEX|RAC|DIS)_[MF]$"],
     # tier 0 — discipline actions (context only, not incidents, don't feed the score)
-    "OSS":              [r"^SCH_PSOOSINSTANCES_ALL$"],
-    "EXPULSION":        [r"^TOT_PSDISC_EXP_[MF]$"],
-    "CORPORAL":         [r"^TOT_PSDISC_CORP_[MF]$"],
+    "OSS": [r"^SCH_PSOOSINSTANCES_ALL$"],
+    "EXPULSION": [r"^TOT_PSDISC_EXP_[MF]$"],
+    "CORPORAL": [r"^TOT_PSDISC_CORP_[MF]$"],
 }
 
 SEVERITY = {  # mirror of incident_categories in sql/schema.sqlite.sql
-    "HOMICIDE": 3, "SEX_ASSAULT": 3, "ROBBERY_WEAPON": 3, "ATTACK_WEAPON": 3,
-    "THREAT_WEAPON": 3, "FIREARM_POSSESS": 3, "ARREST": 3, "LE_REFERRAL": 3,
-    "ATTACK_NOWEAPON": 2, "THREAT_NOWEAPON": 2, "ROBBERY_NOWEAPON": 2,
-    "SEX_HARASSMENT": 2, "HATE_BIAS": 2,
+    "HOMICIDE": 3,
+    "SEX_ASSAULT": 3,
+    "ROBBERY_WEAPON": 3,
+    "ATTACK_WEAPON": 3,
+    "THREAT_WEAPON": 3,
+    "FIREARM_POSSESS": 3,
+    "ARREST": 3,
+    "LE_REFERRAL": 3,
+    "ATTACK_NOWEAPON": 2,
+    "THREAT_NOWEAPON": 2,
+    "ROBBERY_NOWEAPON": 2,
+    "SEX_HARASSMENT": 2,
+    "HATE_BIAS": 2,
     "BULLYING": 1,
-    "OSS": 0, "EXPULSION": 0, "CORPORAL": 0,
+    "OSS": 0,
+    "EXPULSION": 0,
+    "CORPORAL": 0,
 }
 
-SEVERITY_WEIGHT = {3: 6.0, 2: 2.0, 1: 0.5}   # weighting for the score
-SHRINKAGE_K = 400        # pseudo-enrollment pulled toward district rate
-MIN_ENROLLMENT = 25      # below this: never scoreable
+SEVERITY_WEIGHT = {3: 6.0, 2: 2.0, 1: 0.5}  # weighting for the score
+SHRINKAGE_K = 400  # pseudo-enrollment pulled toward district rate
+MIN_ENROLLMENT = 25  # below this: never scoreable
 METHOD_VERSION = "0.2.0"  # bumped: COLUMN_MAP + enrollment-sum fix, reconciled vs real 2021-22 data
 
 
 # ----------------------------------------------------------------------
 # Loading
 # ----------------------------------------------------------------------
+
 
 def load_crdc_dir(data_dir: str) -> pd.DataFrame:
     """Load and merge all CRDC school-level CSVs in a directory on COMBOKEY.
@@ -190,6 +202,7 @@ def clean_count(series: pd.Series):
 # Normalization
 # ----------------------------------------------------------------------
 
+
 def _convert_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """Convert Yes/No indicator columns (e.g. SCH_HOMICIDE_IND) to 1/0 so
     clean_count()'s numeric parsing treats them like any other count column.
@@ -224,18 +237,23 @@ def normalize(df: pd.DataFrame, school_year: str):
 
         any_suppressed = (statuses == "suppressed").any(axis=1)
         all_missing = (statuses == "missing").all(axis=1)
-        status = np.where(all_missing, "missing",
-                 np.where(any_suppressed & summed.isna(), "suppressed", "reported"))
+        status = np.where(
+            all_missing, "missing", np.where(any_suppressed & summed.isna(), "suppressed", "reported")
+        )
 
-        records.append(pd.DataFrame({
-            "nces_school_id": df["COMBOKEY"],
-            "school_year": school_year,
-            "source_id": "CRDC",
-            "category_code": cat,
-            "count": summed,
-            "count_status": status,
-            "source_field": "+".join(cols)[:250],
-        }))
+        records.append(
+            pd.DataFrame(
+                {
+                    "nces_school_id": df["COMBOKEY"],
+                    "school_year": school_year,
+                    "source_id": "CRDC",
+                    "category_code": cat,
+                    "count": summed,
+                    "count_status": status,
+                    "source_field": "+".join(cols)[:250],
+                }
+            )
+        )
         print(f"  {cat:<17} <- {len(cols)} col(s), e.g. {cols[0]}")
 
     incidents = pd.concat(records, ignore_index=True)
@@ -245,6 +263,7 @@ def normalize(df: pd.DataFrame, school_year: str):
 # ----------------------------------------------------------------------
 # Scoring
 # ----------------------------------------------------------------------
+
 
 def extract_enrollment(df: pd.DataFrame, wide: pd.DataFrame, school_year: str) -> pd.DataFrame:
     """Enrollment per school, the one thing this CSV path still contributes.
@@ -284,6 +303,7 @@ def extract_enrollment(df: pd.DataFrame, wide: pd.DataFrame, school_year: str) -
 # Orchestration (called from cli.py)
 # ----------------------------------------------------------------------
 
+
 def list_columns(data_dir: str) -> None:
     df = load_crdc_dir(data_dir)
     print(f"Merged: {len(df):,} schools, {df.shape[1]:,} columns\n")
@@ -314,8 +334,10 @@ def process(data_dir: str, out_dir: str, school_year: str):
     scores.to_csv(scores_path, index=False)
 
     have = int(scores["enrollment"].notna().sum())
-    print(f"\nDone. {len(scores):,} schools; {have:,} with enrollment "
-          f"({100 * have / max(len(scores), 1):.1f}%).")
+    print(
+        f"\nDone. {len(scores):,} schools; {have:,} with enrollment "
+        f"({100 * have / max(len(scores), 1):.1f}%)."
+    )
     print(f"Wrote {incidents_path} and {scores_path}")
     print("Next: `load-incidents`, then `compute-scores` for safety scores.")
     return incidents_path, scores_path

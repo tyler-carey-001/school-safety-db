@@ -80,9 +80,7 @@ def state_facts(conn: sqlite3.Connection, state: str) -> dict:
     ).fetchone()[0]
 
     scored = row["n_schools"] or 0
-    doubtful_pct = (
-        round(100.0 * (row["n_doubtful"] or 0) / scored, 1) if scored else 0.0
-    )
+    doubtful_pct = round(100.0 * (row["n_doubtful"] or 0) / scored, 1) if scored else 0.0
 
     safest = [
         {
@@ -146,8 +144,15 @@ def allowed_numbers(facts: dict) -> set[str]:
             values.add(str(v))
             values.add(f"{v:,}")
 
-    for key in ("n_schools", "n_scored", "n_doubtful", "doubtful_pct",
-                "national_doubtful_pct", "n_districts", "n_rankable_districts"):
+    for key in (
+        "n_schools",
+        "n_scored",
+        "n_doubtful",
+        "doubtful_pct",
+        "national_doubtful_pct",
+        "n_districts",
+        "n_rankable_districts",
+    ):
         add(facts.get(key))
     for d in facts.get("safest_districts", []):
         add(d["percentile"])
@@ -196,7 +201,8 @@ def verify_draft(text: str, facts: dict) -> list[str]:
     """
     allowed = allowed_numbers(facts)
     unbacked = [
-        m.group(0) for m in _NUMBER_RE.finditer(text)
+        m.group(0)
+        for m in _NUMBER_RE.finditer(text)
         if m.group(0) not in allowed and m.group(0).replace(",", "") not in allowed
     ]
     return sorted(set(unbacked))
@@ -280,34 +286,37 @@ def build_user_prompt(facts: dict) -> str:
     # County holds 373 of the state's 769 schools", comparing a frame count
     # against a full count. Every figure in that sentence was real, which is
     # exactly why the verifier passed it.
-    districts = "\n".join(
-        f"  - {d['district']}: safer than {d['percentile']}% of ranked US districts "
-        f"({d['n_scoreable']} of the {d['n_schools']} schools in this district's "
-        f"scored set have data complete enough to score)"
-        for d in facts["safest_districts"]
-    ) or "  (no district in this state has enough scoreable schools to rank)"
+    districts = (
+        "\n".join(
+            f"  - {d['district']}: safer than {d['percentile']}% of ranked US districts "
+            f"({d['n_scoreable']} of the {d['n_schools']} schools in this district's "
+            f"scored set have data complete enough to score)"
+            for d in facts["safest_districts"]
+        )
+        or "  (no district in this state has enough scoreable schools to rank)"
+    )
 
     return f"""\
-Write the editorial introduction for the "{facts['state_name']} school safety" \
+Write the editorial introduction for the "{facts["state_name"]} school safety" \
 page. 250-400 words. Plain HTML fragments only: <p> and at most one <h2>. No \
 markdown, no <html> wrapper, no headings above h2.
 
 FACTS — these are the only numbers you may use:
-  state: {facts['state_name']}
-  collection year: {facts['year']}
-  schools in the state: {facts['n_schools']:,}
-  schools with a published safety score: {facts['n_scored']:,}
-  schools whose reporting we grade doubtful (D or E): {facts['n_doubtful']:,}
-  that as a share of the state: {facts['doubtful_pct']}%
-  the same share nationally: {facts['national_doubtful_pct']}%
-  school districts in the state: {facts['n_districts']:,}
-  districts with enough scoreable schools to rank: {facts['n_rankable_districts']:,}
+  state: {facts["state_name"]}
+  collection year: {facts["year"]}
+  schools in the state: {facts["n_schools"]:,}
+  schools with a published safety score: {facts["n_scored"]:,}
+  schools whose reporting we grade doubtful (D or E): {facts["n_doubtful"]:,}
+  that as a share of the state: {facts["doubtful_pct"]}%
+  the same share nationally: {facts["national_doubtful_pct"]}%
+  school districts in the state: {facts["n_districts"]:,}
+  districts with enough scoreable schools to rank: {facts["n_rankable_districts"]:,}
   safest ranked districts:
 {districts}
 
 Cover, in whatever order reads best:
 - What a parent can actually learn from this page.
-- How {facts['state_name']}'s reporting compares to the national picture, and \
+- How {facts["state_name"]}'s reporting compares to the national picture, and \
 what that does and doesn't mean.
 - Why most districts here aren't ranked, if that's the case.
 
@@ -366,23 +375,33 @@ def generate_via_cli(facts: dict, *, model: str = MODEL, timeout: int = 300) -> 
     with tempfile.TemporaryDirectory() as clean_cwd:
         proc = subprocess.run(
             [
-                "claude", "-p", prompt,
-                "--model", model,
-                "--output-format", "json",
+                "claude",
+                "-p",
+                prompt,
+                "--model",
+                model,
+                "--output-format",
+                "json",
                 # Prose task: no tool should ever be reachable.
-                "--disallowed-tools", "Bash", "Read", "Write", "Edit",
-                "Glob", "Grep", "WebFetch", "WebSearch", "Task",
+                "--disallowed-tools",
+                "Bash",
+                "Read",
+                "Write",
+                "Edit",
+                "Glob",
+                "Grep",
+                "WebFetch",
+                "WebSearch",
+                "Task",
             ],
-            cwd=clean_cwd,          # keeps the project's CLAUDE.md out of context
+            cwd=clean_cwd,  # keeps the project's CLAUDE.md out of context
             capture_output=True,
             text=True,
             timeout=timeout,
         )
 
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"claude CLI exited {proc.returncode}: {(proc.stderr or proc.stdout)[:400]}"
-        )
+        raise RuntimeError(f"claude CLI exited {proc.returncode}: {(proc.stderr or proc.stdout)[:400]}")
     try:
         payload = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
@@ -412,8 +431,7 @@ def generate_state_editorial(client, facts: dict, *, effort: str = "high") -> st
             {"type": "text", "text": SYSTEM_PROMPT},
             # Identical across all 51 calls — cache the shared prefix and let
             # the per-state facts fall after the breakpoint.
-            {"type": "text", "text": METHOD_CONTEXT,
-             "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": METHOD_CONTEXT, "cache_control": {"type": "ephemeral"}},
         ],
         messages=[{"role": "user", "content": build_user_prompt(facts)}],
     ) as stream:
@@ -476,26 +494,24 @@ def render_no_data_editorial(facts: dict) -> str:
     """
     n = facts["n_schools"]
     return (
-        f'<p>{facts["state_name"]} has {n:,} public '
-        f'{"school" if n == 1 else "schools"} in the federal collection we '
-        f'publish, and we are not able to score any of them for the '
-        f'{facts["year"]} year.</p>\n'
-        f'<p>That is a statement about the data, not about the schools. A school '
-        f'gets a safety score here only when its own reporting is complete enough '
-        f'to support one — enough of the federal incident categories filed, at '
-        f'rates in line with schools of the same size and grade range nationally. '
-        f'Where that threshold isn\'t met we publish no score rather than a '
-        f'number we can\'t stand behind.</p>\n'
-        f'<p>Each school below still has its own page showing exactly what was '
-        f'and wasn\'t reported. For how the threshold works, see '
+        f"<p>{facts['state_name']} has {n:,} public "
+        f"{'school' if n == 1 else 'schools'} in the federal collection we "
+        f"publish, and we are not able to score any of them for the "
+        f"{facts['year']} year.</p>\n"
+        f"<p>That is a statement about the data, not about the schools. A school "
+        f"gets a safety score here only when its own reporting is complete enough "
+        f"to support one — enough of the federal incident categories filed, at "
+        f"rates in line with schools of the same size and grade range nationally. "
+        f"Where that threshold isn't met we publish no score rather than a "
+        f"number we can't stand behind.</p>\n"
+        f"<p>Each school below still has its own page showing exactly what was "
+        f"and wasn't reported. For how the threshold works, see "
         f'<a href="/methodology">how we score</a>; for what this data cannot '
         f'tell you either way, see <a href="/limitations">limitations</a>.</p>'
     )
 
 
-def draft_state(
-    conn: sqlite3.Connection, client, state: str, out_dir: str, *, backend: str = "cli"
-) -> dict:
+def draft_state(conn: sqlite3.Connection, client, state: str, out_dir: str, *, backend: str = "cli") -> dict:
     """Generate, verify, and write one state's draft.
 
     `backend` is "cli" (shell out to the local `claude` login — no API key) or
@@ -516,10 +532,7 @@ def draft_state(
         text = render_no_data_editorial(facts)
         bad_numbers, bad_districts, templated = [], [], True
     else:
-        text = (
-            generate_via_cli(facts) if backend == "cli"
-            else generate_state_editorial(client, facts)
-        )
+        text = generate_via_cli(facts) if backend == "cli" else generate_state_editorial(client, facts)
         bad_numbers = verify_draft(text, facts)
         bad_districts = verify_district_names(text, facts, conn)
         templated = False

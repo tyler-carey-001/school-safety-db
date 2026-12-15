@@ -18,7 +18,5 @@ def test_upsert_geocodes_only_updates_known_schools(seeded_schools):
     assert row["longitude"] == -82.5
 
     # Unknown school ID must not have been inserted as a bare row.
-    count = conn.execute(
-        "SELECT COUNT(*) FROM schools WHERE nces_school_id = '999999999999'"
-    ).fetchone()[0]
+    count = conn.execute("SELECT COUNT(*) FROM schools WHERE nces_school_id = '999999999999'").fetchone()[0]
     assert count == 0

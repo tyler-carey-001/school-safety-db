@@ -21,8 +21,7 @@ SOURCES = [
 
 def seed_reference_tables(conn: sqlite3.Connection) -> None:
     conn.executemany(
-        "INSERT OR IGNORE INTO sources (source_id, description, cadence, url) "
-        "VALUES (?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO sources (source_id, description, cadence, url) VALUES (?, ?, ?, ?)",
         SOURCES,
     )
     conn.commit()

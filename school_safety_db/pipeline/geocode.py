@@ -47,11 +47,13 @@ def fetch_geocodes(url: str = GEOCODE_QUERY_URL) -> list[dict]:
             nces_id = a.get("NCESSCH")
             lat, lon = a.get("LAT"), a.get("LON")
             if nces_id and lat is not None and lon is not None:
-                rows.append({
-                    "nces_school_id": str(nces_id).zfill(12),
-                    "latitude": lat,
-                    "longitude": lon,
-                })
+                rows.append(
+                    {
+                        "nces_school_id": str(nces_id).zfill(12),
+                        "latitude": lat,
+                        "longitude": lon,
+                    }
+                )
 
         offset += len(features)
         if not data.get("exceededTransferLimit"):

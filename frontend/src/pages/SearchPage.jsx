@@ -73,9 +73,15 @@ export default function SearchPage() {
     if (view !== "map" || (!q.trim() && !state)) return;
     let cancelled = false;
     searchSchoolsMap(q.trim(), state, { level })
-      .then((data) => { if (!cancelled) setMapData(data); })
-      .catch(() => { if (!cancelled) setMapData(null); });
-    return () => { cancelled = true; };
+      .then((data) => {
+        if (!cancelled) setMapData(data);
+      })
+      .catch(() => {
+        if (!cancelled) setMapData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [view, q, state, level]);
 
   // Append the next page. Guarded on `loadingMore` so a double-click can't
@@ -107,7 +113,15 @@ export default function SearchPage() {
 
   return (
     <PageShell>
-      <div style={{ fontSize: 11.5, letterSpacing: "0.16em", fontWeight: 700, color: T.mutedSolid, marginBottom: 8 }}>
+      <div
+        style={{
+          fontSize: 11.5,
+          letterSpacing: "0.16em",
+          fontWeight: 700,
+          color: T.mutedSolid,
+          marginBottom: 8,
+        }}
+      >
         SCHOOL SAFETY REPORTS
       </div>
       <h1 style={{ fontFamily: T.display, fontSize: 34, fontWeight: 700, margin: "0 0 18px" }}>
@@ -120,20 +134,30 @@ export default function SearchPage() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="School, district, or city name…"
           style={{
-            flex: "1 1 260px", padding: "10px 14px", fontSize: 15,
-            border: `1px solid ${T.line}`, borderRadius: 8, fontFamily: T.body,
+            flex: "1 1 260px",
+            padding: "10px 14px",
+            fontSize: 15,
+            border: `1px solid ${T.line}`,
+            borderRadius: 8,
+            fontFamily: T.body,
           }}
         />
         <select
           value={state}
           onChange={(e) => setState(e.target.value)}
           style={{
-            padding: "10px 14px", fontSize: 15, border: `1px solid ${T.line}`,
-            borderRadius: 8, fontFamily: T.body, background: T.card,
+            padding: "10px 14px",
+            fontSize: 15,
+            border: `1px solid ${T.line}`,
+            borderRadius: 8,
+            fontFamily: T.body,
+            background: T.card,
           }}
         >
           {US_STATES.map((s) => (
-            <option key={s || "any"} value={s}>{s || "All states"}</option>
+            <option key={s || "any"} value={s}>
+              {s || "All states"}
+            </option>
           ))}
         </select>
         <select
@@ -141,12 +165,18 @@ export default function SearchPage() {
           onChange={(e) => setLevel(e.target.value)}
           aria-label="Grade level"
           style={{
-            padding: "10px 14px", fontSize: 15, border: `1px solid ${T.line}`,
-            borderRadius: 8, fontFamily: T.body, background: T.card,
+            padding: "10px 14px",
+            fontSize: 15,
+            border: `1px solid ${T.line}`,
+            borderRadius: 8,
+            fontFamily: T.body,
+            background: T.card,
           }}
         >
           {LEVELS.map(([v, label]) => (
-            <option key={v || "any"} value={v}>{label}</option>
+            <option key={v || "any"} value={v}>
+              {label}
+            </option>
           ))}
         </select>
         <select
@@ -154,23 +184,36 @@ export default function SearchPage() {
           onChange={(e) => setSort(e.target.value)}
           aria-label="Sort results"
           style={{
-            padding: "10px 14px", fontSize: 15, border: `1px solid ${T.line}`,
-            borderRadius: 8, fontFamily: T.body, background: T.card,
+            padding: "10px 14px",
+            fontSize: 15,
+            border: `1px solid ${T.line}`,
+            borderRadius: 8,
+            fontFamily: T.body,
+            background: T.card,
           }}
         >
           {SORTS.map(([v, label]) => (
-            <option key={v} value={v}>{label}</option>
+            <option key={v} value={v}>
+              {label}
+            </option>
           ))}
         </select>
         {results.length > 0 && (
-          <div style={{ display: "flex", border: `1px solid ${T.line}`, borderRadius: 8, overflow: "hidden" }}>
+          <div
+            style={{ display: "flex", border: `1px solid ${T.line}`, borderRadius: 8, overflow: "hidden" }}
+          >
             {["list", "map"].map((v) => (
               <button
                 key={v}
                 onClick={() => setView(v)}
                 style={{
-                  padding: "10px 16px", fontSize: 14, fontWeight: 600, border: "none", cursor: "pointer",
-                  background: view === v ? T.ink : T.card, color: view === v ? "#fff" : T.ink,
+                  padding: "10px 16px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  border: "none",
+                  cursor: "pointer",
+                  background: view === v ? T.ink : T.card,
+                  color: view === v ? "#fff" : T.ink,
                 }}
               >
                 {v === "list" ? "List" : "Map"}
@@ -220,15 +263,21 @@ export default function SearchPage() {
             >
               <div
                 style={{
-                  display: "flex", justifyContent: "space-between", alignItems: "center",
-                  background: T.card, border: `1px solid ${T.line}`, borderRadius: 10,
-                  padding: "14px 18px", marginBottom: 10,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  background: T.card,
+                  border: `1px solid ${T.line}`,
+                  borderRadius: 10,
+                  padding: "14px 18px",
+                  marginBottom: 10,
                 }}
               >
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 15.5 }}>{r.name}</div>
                   <div style={{ fontSize: 13, color: T.mutedSolid }}>
-                    {r.district_name}{r.city ? ` · ${r.city}, ${r.state}` : ""}
+                    {r.district_name}
+                    {r.city ? ` · ${r.city}, ${r.state}` : ""}
                   </div>
                 </div>
                 <ScoreChip score={r.safety_score} scoreable={r.scoreable} />
@@ -241,15 +290,20 @@ export default function SearchPage() {
               onClick={loadMore}
               disabled={loadingMore}
               style={{
-                width: "100%", padding: "12px 18px", fontSize: 14.5, fontWeight: 600,
-                fontFamily: T.body, color: T.ink, background: T.card,
-                border: `1px solid ${T.line}`, borderRadius: 10,
-                cursor: loadingMore ? "default" : "pointer", opacity: loadingMore ? 0.6 : 1,
+                width: "100%",
+                padding: "12px 18px",
+                fontSize: 14.5,
+                fontWeight: 600,
+                fontFamily: T.body,
+                color: T.ink,
+                background: T.card,
+                border: `1px solid ${T.line}`,
+                borderRadius: 10,
+                cursor: loadingMore ? "default" : "pointer",
+                opacity: loadingMore ? 0.6 : 1,
               }}
             >
-              {loadingMore
-                ? "Loading…"
-                : `Show ${Math.min(PAGE_SIZE, total - results.length)} more`}
+              {loadingMore ? "Loading…" : `Show ${Math.min(PAGE_SIZE, total - results.length)} more`}
             </button>
           )}
         </div>

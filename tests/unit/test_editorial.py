@@ -12,8 +12,6 @@ containing anything not in the fact set gets rejected.
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from school_safety_db.pipeline import editorial
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "sql" / "schema.sqlite.sql"
@@ -30,8 +28,7 @@ FACTS = {
     "n_districts": 20,
     "n_rankable_districts": 8,
     "safest_districts": [
-        {"district": "WASHOE COUNTY SCHOOL DISTRICT", "percentile": 36,
-         "n_scoreable": 96, "n_schools": 119},
+        {"district": "WASHOE COUNTY SCHOOL DISTRICT", "percentile": 36, "n_scoreable": 96, "n_schools": 119},
     ],
 }
 
@@ -86,15 +83,22 @@ def test_a_hallucinated_district_name_is_caught():
     conn.commit()
     try:
         # The real district is in the DB -> not flagged.
-        assert editorial.verify_district_names(
-            "<p>Washoe County School District leads.</p>", FACTS, conn
-        ) == []
+        assert (
+            editorial.verify_district_names("<p>Washoe County School District leads.</p>", FACTS, conn) == []
+        )
 
         # A smoothed name that doesn't exist -> flagged.
-        invented = {**FACTS, "safest_districts": [
-            {"district": "Reno Unified School District", "percentile": 40,
-             "n_scoreable": 5, "n_schools": 6},
-        ]}
+        invented = {
+            **FACTS,
+            "safest_districts": [
+                {
+                    "district": "Reno Unified School District",
+                    "percentile": 40,
+                    "n_scoreable": 5,
+                    "n_schools": 6,
+                },
+            ],
+        }
         assert editorial.verify_district_names(
             "<p>Reno Unified School District leads.</p>", invented, conn
         ) == ["reno unified school district"]
@@ -134,9 +138,16 @@ def test_prompt_forbids_calling_schools_dangerous():
 # ------------------------------------------------- jurisdictions with no data
 
 NO_DATA_FACTS = {
-    "state": "GU", "state_name": "Guam", "year": "2021-22",
-    "n_schools": 44, "n_scored": 0, "n_doubtful": 0, "doubtful_pct": 0.0,
-    "national_doubtful_pct": 11.3, "n_districts": 1, "n_rankable_districts": 0,
+    "state": "GU",
+    "state_name": "Guam",
+    "year": "2021-22",
+    "n_schools": 44,
+    "n_scored": 0,
+    "n_doubtful": 0,
+    "doubtful_pct": 0.0,
+    "national_doubtful_pct": 11.3,
+    "n_districts": 1,
+    "n_rankable_districts": 0,
     "safest_districts": [],
 }
 
@@ -193,13 +204,20 @@ def test_district_counts_are_labelled_as_scored_set_not_total_schools():
 # ------------------- district names carrying digits (false-positive class)
 
 NUMBERED_FACTS = {
-    **FACTS, "state": "SC", "state_name": "South Carolina",
-    "n_districts": 290, "n_rankable_districts": 28,
+    **FACTS,
+    "state": "SC",
+    "state_name": "South Carolina",
+    "n_districts": 290,
+    "n_rankable_districts": 28,
     "safest_districts": [
         {"district": "Laurens 56", "percentile": 92, "n_scoreable": 8, "n_schools": 9},
         {"district": "Quincy SD 172", "percentile": 88, "n_scoreable": 7, "n_schools": 7},
-        {"district": "Sioux Falls School District 49-5", "percentile": 80,
-         "n_scoreable": 20, "n_schools": 24},
+        {
+            "district": "Sioux Falls School District 49-5",
+            "percentile": 80,
+            "n_scoreable": 20,
+            "n_schools": 24,
+        },
     ],
 }
 
@@ -208,8 +226,7 @@ def test_digits_inside_a_real_district_name_are_not_flagged():
     """Half the country numbers its districts. A draft that names the district
     correctly was tripping the number check — 7 of the first 57 drafts were
     rejected for this and every one was a false positive."""
-    text = ("<p>Laurens 56 leads, followed by Quincy SD 172 and "
-            "Sioux Falls School District 49-5.</p>")
+    text = "<p>Laurens 56 leads, followed by Quincy SD 172 and Sioux Falls School District 49-5.</p>"
     assert editorial.verify_draft(text, NUMBERED_FACTS) == []
 
 
@@ -223,9 +240,12 @@ def test_the_name_digit_allowance_still_catches_a_derived_number():
 
 def test_zero_padded_name_digits_match_either_form():
     """'Spartanburg 06' may be written as 06 or 6."""
-    facts = {**NUMBERED_FACTS, "safest_districts": [
-        {"district": "Spartanburg 06", "percentile": 90, "n_scoreable": 5, "n_schools": 6},
-    ]}
+    facts = {
+        **NUMBERED_FACTS,
+        "safest_districts": [
+            {"district": "Spartanburg 06", "percentile": 90, "n_scoreable": 5, "n_schools": 6},
+        ],
+    }
     assert editorial.verify_draft("<p>Spartanburg 06 and Spartanburg 6.</p>", facts) == []
 
 
@@ -253,13 +273,16 @@ def test_state_facts_counts_all_schools_not_just_scored_ones():
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_PATH.read_text())
     # Two schools, only one with a scores row.
-    for i, sid in enumerate(("320048000001", "320048000002")):
+    for sid in ("320048000001", "320048000002"):
         conn.execute(
             "INSERT INTO schools (nces_school_id, nces_lea_id, name, district_name, state) "
-            "VALUES (?, '3200480', 'S', 'D', 'NV')", (sid,))
+            "VALUES (?, '3200480', 'S', 'D', 'NV')",
+            (sid,),
+        )
     conn.execute(
         "INSERT INTO scores (nces_school_id, school_year, scoreable, transparency_grade, "
-        "total_incidents) VALUES ('320048000001', '2021-22', 1, 'A', 5)")
+        "total_incidents) VALUES ('320048000001', '2021-22', 1, 'A', 5)"
+    )
     conn.commit()
     try:
         facts = editorial.state_facts(conn, "NV")

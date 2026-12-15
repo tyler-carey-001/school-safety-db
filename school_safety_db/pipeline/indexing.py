@@ -75,8 +75,8 @@ def state_page_keys(conn: sqlite3.Connection) -> list[str]:
     Bureau of Indian Education (BI) in particular is a genuinely useful page.
     """
     return [
-        r[0] for r in conn.execute(
-            "SELECT DISTINCT state FROM schools WHERE state IS NOT NULL AND state != '' "
-            "ORDER BY state"
+        r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT state FROM schools WHERE state IS NOT NULL AND state != '' ORDER BY state"
         )
     ]

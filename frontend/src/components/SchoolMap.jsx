@@ -19,7 +19,10 @@ function FitToMarkers({ points }) {
     if (points.length === 1) {
       map.setView([points[0].latitude, points[0].longitude], 14);
     } else {
-      map.fitBounds(points.map((p) => [p.latitude, p.longitude]), { padding: [24, 24] });
+      map.fitBounds(
+        points.map((p) => [p.latitude, p.longitude]),
+        { padding: [24, 24] },
+      );
     }
   }, [points, map]);
   return null;
@@ -44,7 +47,12 @@ export default function SchoolMap({ schools, height = 380 }) {
           than one page of 50. Leaflet's default SVG renderer makes a DOM node per
           marker, which gets visibly slow to pan/zoom at that count; the canvas
           renderer draws them all into one element and still supports popups. */}
-      <MapContainer preferCanvas center={[points[0].latitude, points[0].longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
+      <MapContainer
+        preferCanvas
+        center={[points[0].latitude, points[0].longitude]}
+        zoom={12}
+        style={{ height: "100%", width: "100%" }}
+      >
         <TileLayer url={TILE_URL} attribution={ATTRIBUTION} />
         <FitToMarkers points={points} />
         {points.map((s) => {

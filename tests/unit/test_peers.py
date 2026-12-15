@@ -32,7 +32,13 @@ def cohort(n=400, level="high", enrollment=800, rate=10.0):
 def test_school_level_buckets_by_highest_grade_served():
     s = pd.Series(["05", "08", "12", "KG", "PK", "06", "09"])
     assert list(peers.school_level(s)) == [
-        "elementary", "middle", "high", "elementary", "elementary", "middle", "high",
+        "elementary",
+        "middle",
+        "high",
+        "elementary",
+        "elementary",
+        "middle",
+        "high",
     ]
 
 
@@ -112,8 +118,8 @@ def test_all_six_letters_are_reachable():
     were assigned by no code path at all."""
     assert graded(rate=20.0)["transparency_grade"] == "A"
     assert graded(rate=20.0, categories_reported=12)["transparency_grade"] == "B"
-    assert graded(enrollment=200.0)["transparency_grade"] == "C"   # shortfall 2 < 3
-    assert graded(enrollment=400.0)["transparency_grade"] == "D"   # shortfall 4
+    assert graded(enrollment=200.0)["transparency_grade"] == "C"  # shortfall 2 < 3
+    assert graded(enrollment=400.0)["transparency_grade"] == "D"  # shortfall 4
     assert graded(enrollment=2000.0)["transparency_grade"] == "E"  # shortfall 20
     assert graded(categories_reported=0)["transparency_grade"] == "F"
 

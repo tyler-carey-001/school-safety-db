@@ -66,14 +66,14 @@ import pandas as pd
 # Cohort shape. A rolling window rather than enrollment bands: bands put a
 # cliff at 799/800 students that cannot be defended on a methodology page.
 PEER_WINDOW = 1500
-PEER_QUANTILE = 0.25      # 25th pct of REPORTING peers — a deliberately low bar
+PEER_QUANTILE = 0.25  # 25th pct of REPORTING peers — a deliberately low bar
 PEER_MIN_PERIODS = 50
-SILENT_RATE = 1.0         # incidents per 1,000 below which a record is "silent"
+SILENT_RATE = 1.0  # incidents per 1,000 below which a record is "silent"
 
 # Grade thresholds. Published verbatim on /methodology — changing one here
 # without changing it there makes the page a lie.
-UNDER_RATIO = 0.25        # reported < a quarter of a low-reporting peer
-D_SHORTFALL = 3.0         # peers its size normally report at least this many
+UNDER_RATIO = 0.25  # reported < a quarter of a low-reporting peer
+D_SHORTFALL = 3.0  # peers its size normally report at least this many
 E_SHORTFALL = 10.0
 MIN_TESTABLE_ENROLLMENT = 25
 
@@ -192,12 +192,7 @@ def transparency_grade(frame: pd.DataFrame, full_completeness: int) -> pd.DataFr
     base[k.fillna(0) < 1] = "F"
 
     silent = frame["rate"].isna() | (frame["rate"] < SILENT_RATE)
-    testable = (
-        enrollment.notna()
-        & (enrollment >= MIN_TESTABLE_ENROLLMENT)
-        & R.notna()
-        & (R > 0)
-    )
+    testable = enrollment.notna() & (enrollment >= MIN_TESTABLE_ENROLLMENT) & R.notna() & (R > 0)
     under = testable & (ratio < UNDER_RATIO)
 
     grade = base.copy()

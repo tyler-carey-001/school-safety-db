@@ -9,7 +9,7 @@ prototype since it was already carefully worded.
 """
 
 WHY_NO_SCORE = (
-    "We never grade a non-reporter as \"safe.\" When a school reports far less "
+    'We never grade a non-reporter as "safe." When a school reports far less '
     "than similar peers while enrollment suggests otherwise, we withhold the "
     "score and flag the data instead of guessing."
 )
@@ -32,10 +32,7 @@ def _relative_word(rate: float, peer_rate: float | None) -> str:
 
 def build_verdict(scores: dict | None, district_avg: float | None, state_avg: float | None) -> str:
     if scores is None:
-        return (
-            "No incident data has been loaded for this school yet for any "
-            "collection year."
-        )
+        return "No incident data has been loaded for this school yet for any collection year."
 
     if not scores.get("scoreable"):
         grade = scores.get("transparency_grade")

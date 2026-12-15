@@ -50,9 +50,18 @@ def load_zhvi_csv(path: str) -> dict:
     (log-don't-fail, same pattern as loader.py's orphan handling) rather than
     causing the whole load to fail.
     """
-    df = pd.read_csv(path, dtype={"RegionID": "Int64", "RegionName": str, "State": str,
-                                   "Metro": str, "CountyName": str, "SizeRank": "Int64"},
-                      low_memory=False)
+    df = pd.read_csv(
+        path,
+        dtype={
+            "RegionID": "Int64",
+            "RegionName": str,
+            "State": str,
+            "Metro": str,
+            "CountyName": str,
+            "SizeRank": "Int64",
+        },
+        low_memory=False,
+    )
     latest_col = _latest_month_column(df.columns.tolist())
     zhvi = pd.to_numeric(df[latest_col], errors="coerce")
 

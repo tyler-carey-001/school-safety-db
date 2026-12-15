@@ -11,3 +11,6 @@ data/
 frontend/node_modules/
 frontend/dist/
 .claude/worktrees/
+coverage.xml
+.coverage
+htmlcov/

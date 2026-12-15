@@ -53,6 +53,7 @@ SHARD_SIZE = 40_000  # sitemap protocol caps a file at 50K URLs; stay under
 
 # ---------------------------------------------------------------- chrome ----
 
+
 def _page(title: str, description: str, path: str, body: str, extra_head: str = "") -> str:
     url = f"{BASE_URL}{path}"
     return f"""<!doctype html>
@@ -72,33 +73,33 @@ def _page(title: str, description: str, path: str, body: str, extra_head: str = 
 {extra_head}
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
-  body {{ margin:0; background:{COLORS['paper']}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS['ink']}; }}
-  a {{ color:{COLORS['ink']}; }}
+  body {{ margin:0; background:{COLORS["paper"]}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS["ink"]}; }}
+  a {{ color:{COLORS["ink"]}; }}
   nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin-right:20px; }}
   h1 {{ font-family:'Zilla Slab',Georgia,serif; font-size:32px; font-weight:700; margin:0 0 6px; line-height:1.15; }}
   h2 {{ font-family:'Zilla Slab',Georgia,serif; font-size:20px; font-weight:600; margin:0 0 12px; }}
-  section {{ background:{COLORS['card']}; border:1px solid {COLORS['line']}; border-radius:10px; padding:20px 22px; margin-bottom:14px; }}
+  section {{ background:{COLORS["card"]}; border:1px solid {COLORS["line"]}; border-radius:10px; padding:20px 22px; margin-bottom:14px; }}
   table {{ width:100%; border-collapse:collapse; font-size:13.5px; }}
-  th {{ text-align:left; color:{COLORS['mutedSolid']}; font-size:11.5px; letter-spacing:0.08em; padding:0 6px 6px; }}
-  td {{ padding:8px 6px; border-top:1px solid {COLORS['line']}; }}
-  .crumbs {{ font-size:13px; color:{COLORS['mutedSolid']}; margin-bottom:14px; }}
-  .crumbs a {{ color:{COLORS['mutedSolid']}; }}
+  th {{ text-align:left; color:{COLORS["mutedSolid"]}; font-size:11.5px; letter-spacing:0.08em; padding:0 6px 6px; }}
+  td {{ padding:8px 6px; border-top:1px solid {COLORS["line"]}; }}
+  .crumbs {{ font-size:13px; color:{COLORS["mutedSolid"]}; margin-bottom:14px; }}
+  .crumbs a {{ color:{COLORS["mutedSolid"]}; }}
   .chips {{ display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 18px; }}
-  .chip {{ background:{COLORS['card']}; border:1px solid {COLORS['line']}; border-radius:8px; padding:10px 14px; }}
+  .chip {{ background:{COLORS["card"]}; border:1px solid {COLORS["line"]}; border-radius:8px; padding:10px 14px; }}
   .chip b {{ display:block; font-family:'Zilla Slab',Georgia,serif; font-size:22px; font-weight:700; line-height:1.1; }}
-  .chip span {{ font-size:11px; letter-spacing:0.1em; font-weight:700; color:{COLORS['mutedSolid']}; }}
-  .note {{ background:#EEF1EF; border:1px dashed {COLORS['gray']}; border-radius:10px; padding:14px 18px; margin-bottom:14px; font-size:13.5px; }}
+  .chip span {{ font-size:11px; letter-spacing:0.1em; font-weight:700; color:{COLORS["mutedSolid"]}; }}
+  .note {{ background:#EEF1EF; border:1px dashed {COLORS["gray"]}; border-radius:10px; padding:14px 18px; margin-bottom:14px; font-size:13.5px; }}
   @media print {{ nav {{ display:none; }} body {{ background:#fff; }} }}
 </style>
 </head>
 <body>
-<nav style="border-bottom:1px solid {COLORS['line']};background:{COLORS['card']};padding:14px 16px;text-align:center;">
+<nav style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
   <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a><a href="/methodology">How It Works</a>
 </nav>
 <div style="max-width:860px;margin:0 auto;padding:26px 16px 60px;">
 {body}
-  <footer style="font-size:12.5px;color:{COLORS['mutedSolid']};line-height:1.6;padding:6px 4px;">
-    <strong style="color:{COLORS['ink']};"><a href="/methodology">How we score</a> ·
+  <footer style="font-size:12.5px;color:{COLORS["mutedSolid"]};line-height:1.6;padding:6px 4px;">
+    <strong style="color:{COLORS["ink"]};"><a href="/methodology">How we score</a> ·
     <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents most heavily,
     normalize per 1,000 students, and publish no score at all for a school whose own reporting doesn't support
     one. Sources: U.S. Dept. of Education Civil Rights Data Collection, NCES Common Core of Data, Zillow Home
@@ -122,11 +123,17 @@ def _school_table(rows: list, show_district: bool = False) -> str:
     trs = []
     for s in rows:
         grades = f"{_e(s['grade_low'])}–{_e(s['grade_high'])}" if s["grade_low"] and s["grade_high"] else ""
-        district_td = f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(s["district_name"] or "")}</td>' if show_district else ""
+        district_td = (
+            f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(s["district_name"] or "")}</td>'
+            if show_district
+            else ""
+        )
         enroll = f"{s['enrollment']:,}" if s["enrollment"] else ""
         score_cell = score_chip(s["safety_score"], s["scoreable"])
         if not s["scoreable"] or s["safety_score"] is None:
-            score_cell += f' <span style="font-size:11px;color:{COLORS["mutedSolid"]};">insufficient data</span>'
+            score_cell += (
+                f' <span style="font-size:11px;color:{COLORS["mutedSolid"]};">insufficient data</span>'
+            )
         trs.append(
             f'<tr><td><a href="/schools/{_e(s["nces_school_id"])}" style="font-weight:600;text-decoration:none;">{_e(s["name"])}</a></td>'
             f"{district_td}"
@@ -146,9 +153,15 @@ def _school_table(rows: list, show_district: bool = False) -> str:
 
 # -------------------------------------------------------- district pages ----
 
+
 def render_district_page(
-    state: str, lea_id: str, display: str, geo: dict | None,
-    schools: list, cities: list, year: str,
+    state: str,
+    lea_id: str,
+    display: str,
+    geo: dict | None,
+    schools: list,
+    cities: list,
+    year: str,
 ) -> str:
     """One page per school district.
 
@@ -191,7 +204,7 @@ def render_district_page(
             f'<div class="note"><strong>Why no district ranking?</strong> {_e(display)} is not '
             f"ranked because {lead}. We rank a district only when at least 5 of its schools have "
             f"trustworthy data, so a couple of schools can't stand in for a district-wide "
-            f'pattern. Each school below still has its own full report, and the '
+            f"pattern. Each school below still has its own full report, and the "
             f'<a href="/methodology">transparency grade</a> column shows which records we believe.</div>'
         )
         desc_extra = f" {n_scoreable} of {n_schools} schools have data complete enough to score."
@@ -199,11 +212,10 @@ def render_district_page(
     city_links = ""
     if cities:
         links = " · ".join(
-            f'<a href="{city_url(state, slug)}">{_e(pretty_city(name))}</a>'
-            for name, slug in cities[:40]
+            f'<a href="{city_url(state, slug)}">{_e(pretty_city(name))}</a>' for name, slug in cities[:40]
         )
         city_links = (
-            f'<section><h2>Cities in this district</h2>'
+            f"<section><h2>Cities in this district</h2>"
             f'<p style="font-size:14px;line-height:1.9;margin:0;">{links}</p></section>'
         )
 
@@ -217,9 +229,9 @@ def render_district_page(
     body = f"""
   <div class="crumbs"><a href="/states">All states</a> › <a href="{state_url(state)}">{_e(st_full)}</a> › {_e(display)}</div>
   <h1>{_e(display)}</h1>
-  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0;">School district in {_e(st_full)} ·
+  <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0;">School district in {_e(st_full)} ·
   Safety scores and transparency grades from federal incident data · {_e(year)} collection</p>
-  <div class="chips">{''.join(chips)}</div>
+  <div class="chips">{"".join(chips)}</div>
   {rank_note}
   <section>
     <h2>All {n_schools} schools, safest first</h2>
@@ -227,37 +239,58 @@ def render_district_page(
   </section>
   {city_links}
 """
-    extra_head = _ld_script({
-        "@context": "https://schema.org",
-        "@type": "EducationalOrganization",
-        "name": display,
-        "url": f"{BASE_URL}{path}",
-        "address": {
-            "@type": "PostalAddress",
-            "addressRegion": state,
-            "addressCountry": "US",
-        },
-    }) + "\n" + _ld_script({
-        "@context": "https://schema.org",
-        "@type": "ItemList",
-        "name": f"Schools in {display}",
-        "numberOfItems": n_schools,
-        "itemListElement": [
-            {"@type": "ListItem", "position": i, "name": s["name"],
-             "url": f"{BASE_URL}/schools/{s['nces_school_id']}"}
-            for i, s in enumerate(schools[:50], 1)
-        ],
-    }) + "\n" + _ld_script(breadcrumb_ld([
-        ("Home", f"{BASE_URL}/"),
-        (st_full, f"{BASE_URL}{state_url(state)}"),
-        (display, f"{BASE_URL}{path}"),
-    ]))
+    extra_head = (
+        _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "EducationalOrganization",
+                "name": display,
+                "url": f"{BASE_URL}{path}",
+                "address": {
+                    "@type": "PostalAddress",
+                    "addressRegion": state,
+                    "addressCountry": "US",
+                },
+            }
+        )
+        + "\n"
+        + _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "ItemList",
+                "name": f"Schools in {display}",
+                "numberOfItems": n_schools,
+                "itemListElement": [
+                    {
+                        "@type": "ListItem",
+                        "position": i,
+                        "name": s["name"],
+                        "url": f"{BASE_URL}/schools/{s['nces_school_id']}",
+                    }
+                    for i, s in enumerate(schools[:50], 1)
+                ],
+            }
+        )
+        + "\n"
+        + _ld_script(
+            breadcrumb_ld(
+                [
+                    ("Home", f"{BASE_URL}/"),
+                    (st_full, f"{BASE_URL}{state_url(state)}"),
+                    (display, f"{BASE_URL}{path}"),
+                ]
+            )
+        )
+    )
     return _page(title, description, path, body, extra_head=extra_head)
 
 
 # ------------------------------------------------------------ city pages ----
 
-def render_city_page(state: str, city_key: str, display: str, geo: dict | None, schools: list, year: str) -> str:
+
+def render_city_page(
+    state: str, city_key: str, display: str, geo: dict | None, schools: list, year: str
+) -> str:
     st_full = state_name(state)
     loc = f"{display}, {state}"
     n_schools = len(schools)
@@ -271,9 +304,7 @@ def render_city_page(state: str, city_key: str, display: str, geo: dict | None, 
     desc_extra = ""
     if geo and geo["rankable"]:
         pct = round(geo["percentile_rank"])
-        chips.append(
-            f'<div class="chip"><b>{pct}</b><span>CITY SAFETY PERCENTILE</span></div>'
-        )
+        chips.append(f'<div class="chip"><b>{pct}</b><span>CITY SAFETY PERCENTILE</span></div>')
         desc_extra = f" {display} ranks safer than {pct}% of ranked U.S. cities."
     else:
         rank_note = (
@@ -303,20 +334,21 @@ def render_city_page(state: str, city_key: str, display: str, geo: dict | None, 
         zhvi_line = (
             f'<p style="font-size:13.5px;color:{COLORS["mutedSolid"]};margin:0 0 16px;">'
             f'Typical home value: <strong style="color:{COLORS["ink"]};">{_money(geo["zhvi_latest"])}</strong>'
-            f' (Zillow ZHVI, {_e(geo["zhvi_month"] or "latest")})'
+            f" (Zillow ZHVI, {_e(geo['zhvi_month'] or 'latest')})"
             + (
-                f' — cheaper than {round(geo["affordability_percentile"])}% of ZHVI-matched cities.'
-                if geo["affordability_percentile"] is not None else "."
+                f" — cheaper than {round(geo['affordability_percentile'])}% of ZHVI-matched cities."
+                if geo["affordability_percentile"] is not None
+                else "."
             )
-            + f' Comparing safety against price? See the <a href="/guide/affordable-safe-schools">Affordable &amp; Safe guide</a>.</p>'
+            + ' Comparing safety against price? See the <a href="/guide/affordable-safe-schools">Affordable &amp; Safe guide</a>.</p>'
         )
 
     body = f"""
   <div class="crumbs"><a href="/states">All states</a> › <a href="{state_url(state)}">{_e(st_full)}</a> › {_e(display)}</div>
   <h1>Schools in {_e(display)}, {_e(state)}</h1>
-  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0;">Safety scores and transparency grades from federal
+  <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0;">Safety scores and transparency grades from federal
   incident data · {_e(year)} collection</p>
-  <div class="chips">{''.join(chips)}</div>
+  <div class="chips">{"".join(chips)}</div>
   {rank_note}
   {zhvi_line}
   <section>
@@ -327,36 +359,50 @@ def render_city_page(state: str, city_key: str, display: str, geo: dict | None, 
     # City and state pages carried no structured data at all despite rendering
     # a breadcrumb trail and a ranked table — both are annotatable as-is.
     path = city_url(state, _slug_for(state, city_key))
-    extra_head = _ld_script({
-        "@context": "https://schema.org",
-        "@type": "Place",
-        "name": f"{display}, {state}",
-        "url": f"{BASE_URL}{path}",
-        "address": {
-            "@type": "PostalAddress",
-            "addressLocality": display,
-            "addressRegion": state,
-            "addressCountry": "US",
-        },
-    }) + "\n" + _ld_script({
-        "@context": "https://schema.org",
-        "@type": "ItemList",
-        "name": f"Schools in {display}, {state}",
-        "numberOfItems": len(schools),
-        "itemListElement": [
+    extra_head = (
+        _ld_script(
             {
-                "@type": "ListItem",
-                "position": i,
-                "name": s["name"],
-                "url": f"{BASE_URL}/schools/{s['nces_school_id']}",
+                "@context": "https://schema.org",
+                "@type": "Place",
+                "name": f"{display}, {state}",
+                "url": f"{BASE_URL}{path}",
+                "address": {
+                    "@type": "PostalAddress",
+                    "addressLocality": display,
+                    "addressRegion": state,
+                    "addressCountry": "US",
+                },
             }
-            for i, s in enumerate(schools[:50], 1)
-        ],
-    }) + "\n" + _ld_script(breadcrumb_ld([
-        ("Home", f"{BASE_URL}/"),
-        (state_name(state), f"{BASE_URL}{state_url(state)}"),
-        (f"{display}, {state}", f"{BASE_URL}{path}"),
-    ]))
+        )
+        + "\n"
+        + _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "ItemList",
+                "name": f"Schools in {display}, {state}",
+                "numberOfItems": len(schools),
+                "itemListElement": [
+                    {
+                        "@type": "ListItem",
+                        "position": i,
+                        "name": s["name"],
+                        "url": f"{BASE_URL}/schools/{s['nces_school_id']}",
+                    }
+                    for i, s in enumerate(schools[:50], 1)
+                ],
+            }
+        )
+        + "\n"
+        + _ld_script(
+            breadcrumb_ld(
+                [
+                    ("Home", f"{BASE_URL}/"),
+                    (state_name(state), f"{BASE_URL}{state_url(state)}"),
+                    (f"{display}, {state}", f"{BASE_URL}{path}"),
+                ]
+            )
+        )
+    )
     return _page(title, description, path, body, extra_head=extra_head)
 
 
@@ -379,9 +425,18 @@ def _district_slug_for(state: str, lea_id: str) -> str:
 
 # ----------------------------------------------------------- state pages ----
 
-def render_state_page(state: str, geo: dict | None, cities: list, districts: list,
-                      all_cities: list, all_districts: list, year: str,
-                      editorial: str = "", total_schools: int | None = None) -> str:
+
+def render_state_page(
+    state: str,
+    geo: dict | None,
+    cities: list,
+    districts: list,
+    all_cities: list,
+    all_districts: list,
+    year: str,
+    editorial: str = "",
+    total_schools: int | None = None,
+) -> str:
     st_full = state_name(state)
     # `geo_rankings.n_schools` counts schools with a SCORES ROW (Nevada: 732),
     # not every public school in the state (769). A chip labelled "SCHOOLS"
@@ -389,7 +444,8 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     # same page — which it did on 52 of 57 states until this was passed in.
     # Same root confusion as the Clark County scored-set error.
     n_schools = (
-        total_schools if total_schools is not None
+        total_schools
+        if total_schools is not None
         else (geo["n_schools"] if geo else sum(c["n_schools"] for c in cities))
     )
     n_scoreable = geo["n_scoreable"] if geo else 0
@@ -404,9 +460,7 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     def city_rows(rows):
         out = []
         for i, c in enumerate(rows, 1):
-            afford = (
-                f'{_money(c["zhvi_latest"])}' if c["zhvi_latest"] is not None else "—"
-            )
+            afford = f"{_money(c['zhvi_latest'])}" if c["zhvi_latest"] is not None else "—"
             out.append(
                 f'<tr><td style="color:{COLORS["mutedSolid"]};">{i}</td>'
                 f'<td><a href="{city_url(state, _slug_for(state, c["geo_key"]))}" style="font-weight:600;text-decoration:none;">{_e(pretty_city(c["display_name"]))}</a></td>'
@@ -452,7 +506,7 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
         ranked_cities_section = f"""
   <section>
     <h2>Safest ranked cities in {_e(st_full)}</h2>
-    <p style="font-size:12.5px;color:{COLORS['mutedSolid']};margin:0 0 10px;">Percentile is against all ranked U.S.
+    <p style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:0 0 10px;">Percentile is against all ranked U.S.
     cities (higher = safer). Only cities with ≥5 trustworthy-data schools are ranked. Home value is Zillow's ZHVI.</p>
     <table><thead><tr><th>#</th><th>CITY</th><th style="text-align:right;">SAFETY PCTL</th>
     <th style="text-align:right;">SCHOOLS</th><th style="text-align:right;">HOME VALUE</th></tr></thead>
@@ -478,7 +532,7 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     body = f"""
   <div class="crumbs"><a href="/states">All states</a> › {_e(st_full)}</div>
   <h1>{_e(st_full)} school safety</h1>
-  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0;">City and district rankings from federal incident
+  <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0;">City and district rankings from federal incident
   data · {_e(year)} collection</p>
   <div class="chips">
     <div class="chip"><b>{n_schools:,}</b><span>SCHOOLS</span></div>
@@ -497,32 +551,46 @@ def render_state_page(state: str, geo: dict | None, cities: list, districts: lis
     <div>{az_districts}</div>
   </section>
 """
-    extra_head = _ld_script({
-        "@context": "https://schema.org",
-        "@type": "Place",
-        "name": st_full,
-        "url": f"{BASE_URL}{state_url(state)}",
-        "address": {
-            "@type": "PostalAddress",
-            "addressRegion": state,
-            "addressCountry": "US",
-        },
-    }) + "\n" + _ld_script({
-        "@context": "https://schema.org",
-        "@type": "Dataset",
-        "name": f"{st_full} school safety scores and transparency grades",
-        "description": (
-            f"Safety scores and reporting-transparency grades for {n_schools:,} public "
-            f"schools in {st_full}, from the federal Civil Rights Data Collection."
-        ),
-        "url": f"{BASE_URL}{state_url(state)}",
-        "isBasedOn": ["https://civilrightsdata.ed.gov/", "https://nces.ed.gov/ccd/"],
-        "temporalCoverage": year,
-        "spatialCoverage": {"@type": "Place", "name": st_full},
-    }) + "\n" + _ld_script(breadcrumb_ld([
-        ("Home", f"{BASE_URL}/"),
-        (st_full, f"{BASE_URL}{state_url(state)}"),
-    ]))
+    extra_head = (
+        _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "Place",
+                "name": st_full,
+                "url": f"{BASE_URL}{state_url(state)}",
+                "address": {
+                    "@type": "PostalAddress",
+                    "addressRegion": state,
+                    "addressCountry": "US",
+                },
+            }
+        )
+        + "\n"
+        + _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "Dataset",
+                "name": f"{st_full} school safety scores and transparency grades",
+                "description": (
+                    f"Safety scores and reporting-transparency grades for {n_schools:,} public "
+                    f"schools in {st_full}, from the federal Civil Rights Data Collection."
+                ),
+                "url": f"{BASE_URL}{state_url(state)}",
+                "isBasedOn": ["https://civilrightsdata.ed.gov/", "https://nces.ed.gov/ccd/"],
+                "temporalCoverage": year,
+                "spatialCoverage": {"@type": "Place", "name": st_full},
+            }
+        )
+        + "\n"
+        + _ld_script(
+            breadcrumb_ld(
+                [
+                    ("Home", f"{BASE_URL}/"),
+                    (st_full, f"{BASE_URL}{state_url(state)}"),
+                ]
+            )
+        )
+    )
     return _page(title, description, state_url(state), body, extra_head=extra_head)
 
 
@@ -541,7 +609,7 @@ def render_states_index(states: list, year: str) -> str:
     )
     body = f"""
   <h1>School safety by state</h1>
-  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0 0 14px;">Safest first — percentile against other
+  <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0 0 14px;">Safest first — percentile against other
   states, from federally reported serious-incident rates · {_e(year)} collection</p>
   <section>
     <table><thead><tr><th>#</th><th>STATE</th><th style="text-align:right;">SAFETY PCTL</th>
@@ -690,7 +758,7 @@ def render_methodology_page(reference_table: str = "") -> str:
     them from the public CRDC file. A school is under-reporting when it files less than a quarter of what its own
     row here implies for its enrollment.</p>
     {reference_table}
-    <p style="font-size:13px;line-height:1.6;color:{COLORS['mutedSolid']};margin:8px 0 0;">Read across: a
+    <p style="font-size:13px;line-height:1.6;color:{COLORS["mutedSolid"]};margin:8px 0 0;">Read across: a
     1,200-student high school whose peers report 12.0 per 1,000 would be expected to file about 14 incidents. Filing
     3 or fewer puts it under the quarter mark; the grade then depends on how many incidents are missing in absolute
     terms — 3 or more short is a D, 10 or more short is an E.</p>
@@ -745,7 +813,8 @@ def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: 
         "<tr><td style='font-weight:600;'>{}</td>{}</tr>".format(
             _e(level.title()),
             "".join(
-                f'<td style="text-align:right;">{v:.1f}</td>' if v is not None
+                f'<td style="text-align:right;">{v:.1f}</td>'
+                if v is not None
                 else '<td style="text-align:right;">—</td>'
                 for v in values
             ),
@@ -755,9 +824,7 @@ def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: 
     return (
         f"<table><thead><tr><th>SCHOOL TYPE</th>{head}</tr>"
         "<tr><th></th>"
-        + "".join(
-            f'<th style="text-align:right;font-weight:400;">students</th>' for _ in anchors
-        )
+        + "".join('<th style="text-align:right;font-weight:400;">students</th>' for _ in anchors)
         + f"</tr></thead><tbody>{body}</tbody></table>"
     )
 
@@ -827,17 +894,18 @@ def render_limitations_page() -> str:
         "reporting, systematic under-reporting, self-report bias, and whether this should be "
         "published at all — and how School Safety Index answers each."
     )
-    faq_ld = _ld_script({
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-            {"@type": "Question", "name": q,
-             "acceptedAnswer": {"@type": "Answer", "text": a}}
-            for q, a in _LIMITATIONS_FAQ
-        ],
-    })
+    faq_ld = _ld_script(
+        {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "mainEntity": [
+                {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+                for q, a in _LIMITATIONS_FAQ
+            ],
+        }
+    )
 
-    body = f"""
+    body = """
   <div class="crumbs"><a href="/">Home</a> › Limitations &amp; objections</div>
   <h1>What this data can't tell you</h1>
   <p style="font-size:14.5px;line-height:1.6;max-width:70ch;">Every objection below is one we think is
@@ -934,14 +1002,25 @@ def _geo_link(level: str, row: dict) -> str:
     st, name = row["state"], row["display_name"]
     if level == "cities":
         slug = _slug_for(st, row["geo_key"])
-        return (f'<a href="{city_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
-                f'{_e(pretty_city(name))}</a>') if slug else _e(pretty_city(name))
+        return (
+            (
+                f'<a href="{city_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
+                f"{_e(pretty_city(name))}</a>"
+            )
+            if slug
+            else _e(pretty_city(name))
+        )
     if level == "districts":
         slug = _district_slug_for(st, row["geo_key"])
-        return (f'<a href="{district_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
-                f'{_e(pretty_district(name))}</a>') if slug else _e(pretty_district(name))
-    return (f'<a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">'
-            f'{_e(state_name(st))}</a>')
+        return (
+            (
+                f'<a href="{district_url(st, slug)}" style="font-weight:600;text-decoration:none;">'
+                f"{_e(pretty_district(name))}</a>"
+            )
+            if slug
+            else _e(pretty_district(name))
+        )
+    return f'<a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">{_e(state_name(st))}</a>'
 
 
 def render_rankings_page(level, state, rows, year, states_with_rankings=None) -> str:
@@ -977,28 +1056,29 @@ def render_rankings_page(level, state, rows, year, states_with_rankings=None) ->
         trs = "".join(
             f'<tr><td style="color:{COLORS["mutedSolid"]};">{i}</td>'
             f"<td>{_geo_link(level, r)}</td>"
-            + (f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(r["state"])}</td>'
-               if show_state_col else "")
+            + (
+                f'<td style="color:{COLORS["mutedSolid"]};font-size:12.5px;">{_e(r["state"])}</td>'
+                if show_state_col
+                else ""
+            )
             + f'<td style="text-align:right;">{round(r["percentile_rank"])}</td>'
             + f'<td style="text-align:right;color:{COLORS["mutedSolid"]};">'
-              f'{r["n_scoreable"]} of {r["n_schools"]}</td>'
-            + (f'<td style="text-align:right;">{_money(r["zhvi_latest"])}</td>'
-               if level == "cities" else "")
+            f"{r['n_scoreable']} of {r['n_schools']}</td>"
+            + (f'<td style="text-align:right;">{_money(r["zhvi_latest"])}</td>' if level == "cities" else "")
             + "</tr>"
             for i, r in enumerate(rows, 1)
         )
         state_th = "<th>STATE</th>" if show_state_col else ""
         zhvi_th = '<th style="text-align:right;">HOME VALUE</th>' if level == "cities" else ""
         body_rows = (
-            f'<table><thead><tr><th>#</th><th>{_LEVEL_SINGULAR[level].upper()}</th>{state_th}'
+            f"<table><thead><tr><th>#</th><th>{_LEVEL_SINGULAR[level].upper()}</th>{state_th}"
             '<th style="text-align:right;">SAFETY PCTL</th>'
             f'<th style="text-align:right;">SCHOOLS SCORED</th>{zhvi_th}</tr></thead>'
             f"<tbody>{trs}</tbody></table>"
         )
 
     others = " · ".join(
-        f'<a href="/rankings/{lvl}{"/" + state.lower() if state else ""}">'
-        f"Safest {_LEVEL_LABEL[lvl]}</a>"
+        f'<a href="/rankings/{lvl}{"/" + state.lower() if state else ""}">Safest {_LEVEL_LABEL[lvl]}</a>'
         for lvl in ("cities", "districts", "states")
         if lvl != level and not (state and lvl == "states")
     )
@@ -1016,9 +1096,9 @@ def render_rankings_page(level, state, rows, year, states_with_rankings=None) ->
     body = f"""
   <div class="crumbs"><a href="/">Home</a> › <a href="/rankings">Rankings</a> › Safest {_e(label)}{in_scope}</div>
   <h1>Safest {_e(label)} in {_e(scope)}</h1>
-  <p style="font-size:14px;color:{COLORS['mutedSolid']};margin:0 0 4px;">Ranked on reported serious-incident
+  <p style="font-size:14px;color:{COLORS["mutedSolid"]};margin:0 0 4px;">Ranked on reported serious-incident
   rates from the {_e(year)} federal collection · higher percentile = safer</p>
-  <p style="font-size:13px;color:{COLORS['mutedSolid']};margin:0;">Only {_e(label)} with at least 5 schools whose
+  <p style="font-size:13px;color:{COLORS["mutedSolid"]};margin:0;">Only {_e(label)} with at least 5 schools whose
   reporting we can verify appear here — see <a href="/methodology">how we score</a> and
   <a href="/limitations">what this data can't tell you</a>.</p>
   <section>
@@ -1028,11 +1108,15 @@ def render_rankings_page(level, state, rows, year, states_with_rankings=None) ->
   {by_state}
   <section><h2>Other rankings</h2><p style="font-size:14px;margin:0;">{others}</p></section>
 """
-    extra_head = _ld_script(breadcrumb_ld([
-        ("Home", f"{BASE_URL}/"),
-        ("Rankings", f"{BASE_URL}/rankings"),
-        (f"Safest {label}" + (f" in {scope}" if state else ""), f"{BASE_URL}{path}"),
-    ]))
+    extra_head = _ld_script(
+        breadcrumb_ld(
+            [
+                ("Home", f"{BASE_URL}/"),
+                ("Rankings", f"{BASE_URL}/rankings"),
+                (f"Safest {label}" + (f" in {scope}" if state else ""), f"{BASE_URL}{path}"),
+            ]
+        )
+    )
     return _page(title, description, path, body, extra_head=extra_head)
 
 
@@ -1059,7 +1143,8 @@ def render_rankings_index(counts: dict, year: str) -> str:
         f"School Safety Rankings — Safest Cities, Districts & States | {SITE_NAME}",
         "Rankings of the safest US cities, school districts and states by reported school "
         "incident rates, built from federal Civil Rights Data Collection data.",
-        "/rankings", body,
+        "/rankings",
+        body,
     )
 
 
@@ -1073,13 +1158,10 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
     """
     # Explicit plural/singular pairs. A naive label[:-1] turned "cities" into
     # "citie" and shipped it as an <h1>.
-    label, singular = (
-        ("school districts", "school district") if kind == "districts"
-        else ("cities", "city")
-    )
+    label, singular = ("school districts", "school district") if kind == "districts" else ("cities", "city")
     rows = "".join(
         f'<tr><td><a href="{state_url(st)}" style="font-weight:600;text-decoration:none;">'
-        f'{_e(state_name(st))}</a></td>'
+        f"{_e(state_name(st))}</a></td>"
         f'<td style="text-align:right;">{n:,}</td></tr>'
         for st, n in per_state
     )
@@ -1102,10 +1184,16 @@ def render_collection_index(kind: str, per_state: list, year: str) -> str:
         f"All US {label.title()} — School Safety Data | {SITE_NAME}",
         f"Browse school safety data for every US {singular} with public schools, "
         f"built from the federal Civil Rights Data Collection.",
-        f"/{kind}", body,
-        extra_head=_ld_script(breadcrumb_ld([
-            ("Home", f"{BASE_URL}/"), (label.title(), f"{BASE_URL}/{kind}"),
-        ])),
+        f"/{kind}",
+        body,
+        extra_head=_ld_script(
+            breadcrumb_ld(
+                [
+                    ("Home", f"{BASE_URL}/"),
+                    (label.title(), f"{BASE_URL}/{kind}"),
+                ]
+            )
+        ),
     )
 
 
@@ -1127,18 +1215,22 @@ def render_affordable_safe_guide(rows: list, year: str) -> str:
         f'<td style="text-align:right;">{round(r["percentile_rank"])}</td>'
         f'<td style="text-align:right;">{_money(r["zhvi_latest"])}</td>'
         f'<td style="text-align:right;color:{COLORS["mutedSolid"]};">'
-        f'{r["n_scoreable"]} of {r["n_schools"]}</td></tr>'
+        f"{r['n_scoreable']} of {r['n_schools']}</td></tr>"
         for i, r in enumerate(rows, 1)
     )
     table = (
-        '<table><thead><tr><th>#</th><th>CITY</th><th>STATE</th>'
-        '<th style="text-align:right;">SAFETY PCTL</th>'
-        '<th style="text-align:right;">TYPICAL HOME VALUE</th>'
-        '<th style="text-align:right;">SCHOOLS SCORED</th></tr></thead>'
-        f"<tbody>{trs}</tbody></table>"
-    ) if rows else (
-        '<div class="note">No cities currently clear both filters. A city needs at '
-        'least 5 schools with reporting we can score AND a Zillow home-value match.</div>'
+        (
+            "<table><thead><tr><th>#</th><th>CITY</th><th>STATE</th>"
+            '<th style="text-align:right;">SAFETY PCTL</th>'
+            '<th style="text-align:right;">TYPICAL HOME VALUE</th>'
+            '<th style="text-align:right;">SCHOOLS SCORED</th></tr></thead>'
+            f"<tbody>{trs}</tbody></table>"
+        )
+        if rows
+        else (
+            '<div class="note">No cities currently clear both filters. A city needs at '
+            "least 5 schools with reporting we can score AND a Zillow home-value match.</div>"
+        )
     )
 
     body = f"""
@@ -1148,7 +1240,7 @@ def render_affordable_safe_guide(rows: list, year: str) -> str:
   blended score. We take the cities in the cheapest 25% by Zillow's typical home value,
   then rank <em>those</em> by school safety percentile. Combining price and safety into
   one number would hide the trade-off you are actually trying to see, so we don't.</p>
-  <p style="font-size:13px;color:{COLORS['mutedSolid']};margin:0;">Safety percentile is
+  <p style="font-size:13px;color:{COLORS["mutedSolid"]};margin:0;">Safety percentile is
   against all ranked U.S. cities, from the {_e(year)} federal collection · a city appears
   only when at least 5 of its schools have reporting complete enough to score.</p>
   <section>
@@ -1170,11 +1262,16 @@ def render_affordable_safe_guide(rows: list, year: str) -> str:
         f"Affordable &amp; Safe — Cheapest Cities With the Safest Schools | {SITE_NAME}",
         "Cities in the cheapest quartile by typical home value, ranked by school safety "
         "from federal incident data. A filter, not a blended score.",
-        "/guide/affordable-safe-schools", body,
-        extra_head=_ld_script(breadcrumb_ld([
-            ("Home", f"{BASE_URL}/"),
-            ("Affordable & Safe", f"{BASE_URL}/guide/affordable-safe-schools"),
-        ])),
+        "/guide/affordable-safe-schools",
+        body,
+        extra_head=_ld_script(
+            breadcrumb_ld(
+                [
+                    ("Home", f"{BASE_URL}/"),
+                    ("Affordable & Safe", f"{BASE_URL}/guide/affordable-safe-schools"),
+                ]
+            )
+        ),
     )
 
 
@@ -1229,7 +1326,7 @@ def _replace_marked(text: str, start_marker: str, end_marker: str, block: str, a
         end = text.find(end_marker)
         if end != -1:
             after = end + len(end_marker)
-            if text[after:after + 1] == "\n":
+            if text[after : after + 1] == "\n":
                 after += 1
             text = text[:start] + text[after:]
     return text.replace(anchor, f"{block}\n{anchor}", 1)
@@ -1253,10 +1350,10 @@ def render_home_content(state_codes: list[str], n_schools: int, year: str) -> st
         for st in sorted(state_codes, key=state_name)
     )
     return f"""{HOME_MARKER_START}
-<div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif;color:{COLORS['ink']};">
+<div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif;color:{COLORS["ink"]};">
   <h1 style="font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;margin:0 0 14px;">
     School safety scores for every US public school</h1>
-  <p style="font-size:16px;line-height:1.6;max-width:65ch;color:{COLORS['mutedSolid']};">
+  <p style="font-size:16px;line-height:1.6;max-width:65ch;color:{COLORS["mutedSolid"]};">
     Safety scores and reporting-transparency grades for {n_schools:,} public schools,
     built from the federal Civil Rights Data Collection ({_e(year)}) and NCES school
     directory. Every score shows the incident counts behind it, and schools whose
@@ -1290,7 +1387,7 @@ def inject_home_content(dist_dir: str, state_codes: list[str], n_schools: int, y
         end = shell.find(HOME_MARKER_END)
         if end == -1:
             return False
-        shell = shell[:start] + shell[end + len(HOME_MARKER_END):]
+        shell = shell[:start] + shell[end + len(HOME_MARKER_END) :]
 
     content = render_home_content(state_codes, n_schools, year)
     if '<div id="root"></div>' in shell:
@@ -1303,34 +1400,46 @@ def inject_home_content(dist_dir: str, state_codes: list[str], n_schools: int, y
     # Dataset is the one that earns its keep here: this genuinely is a dataset
     # with federal provenance, which makes the corpus eligible for Google
     # Dataset Search — a surface none of the competitors are on.
-    ld = HOME_HEAD_START + "\n" + _ld_script({
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": SITE_NAME,
-        "url": f"{BASE_URL}/",
-        "potentialAction": {
-            "@type": "SearchAction",
-            "target": {"@type": "EntryPoint", "urlTemplate": f"{BASE_URL}/?q={{search_term_string}}"},
-            "query-input": "required name=search_term_string",
-        },
-    }) + "\n" + _ld_script({
-        "@context": "https://schema.org",
-        "@type": "Dataset",
-        "name": "US public school safety scores and transparency grades",
-        "description": (
-            "Per-school safety scores and reporting-transparency grades for US public "
-            "schools, derived from the federal Civil Rights Data Collection and the "
-            "NCES Common Core of Data."
-        ),
-        "url": f"{BASE_URL}/",
-        "creator": {"@type": "Organization", "name": SITE_NAME, "url": f"{BASE_URL}/"},
-        "isBasedOn": [
-            "https://civilrightsdata.ed.gov/",
-            "https://nces.ed.gov/ccd/",
-        ],
-        "temporalCoverage": year,
-        "license": f"{BASE_URL}/methodology",
-    }) + "\n" + HOME_HEAD_END
+    ld = (
+        HOME_HEAD_START
+        + "\n"
+        + _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "WebSite",
+                "name": SITE_NAME,
+                "url": f"{BASE_URL}/",
+                "potentialAction": {
+                    "@type": "SearchAction",
+                    "target": {"@type": "EntryPoint", "urlTemplate": f"{BASE_URL}/?q={{search_term_string}}"},
+                    "query-input": "required name=search_term_string",
+                },
+            }
+        )
+        + "\n"
+        + _ld_script(
+            {
+                "@context": "https://schema.org",
+                "@type": "Dataset",
+                "name": "US public school safety scores and transparency grades",
+                "description": (
+                    "Per-school safety scores and reporting-transparency grades for US public "
+                    "schools, derived from the federal Civil Rights Data Collection and the "
+                    "NCES Common Core of Data."
+                ),
+                "url": f"{BASE_URL}/",
+                "creator": {"@type": "Organization", "name": SITE_NAME, "url": f"{BASE_URL}/"},
+                "isBasedOn": [
+                    "https://civilrightsdata.ed.gov/",
+                    "https://nces.ed.gov/ccd/",
+                ],
+                "temporalCoverage": year,
+                "license": f"{BASE_URL}/methodology",
+            }
+        )
+        + "\n"
+        + HOME_HEAD_END
+    )
     shell = _replace_marked(shell, HOME_HEAD_START, HOME_HEAD_END, ld, "</head>")
 
     with open(path, "w", encoding="utf-8") as f:
@@ -1367,6 +1476,7 @@ def load_editorials(directory: str = EDITORIAL_DIR) -> dict:
 
 # ------------------------------------------------------------- generation ----
 
+
 def generate_geo_pages(conn, dist_dir: str) -> dict:
     """Write cities/{st}/{slug}.html, states/{st}.html, states.html and
     methodology.html into the built frontend dist dir. nginx's
@@ -1381,9 +1491,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
 
     geo_city = {
         (g["state"], g["geo_key"]): dict(g)
-        for g in conn.execute(
-            "SELECT * FROM geo_rankings WHERE level='city' AND school_year=?", (geo_year,)
-        )
+        for g in conn.execute("SELECT * FROM geo_rankings WHERE level='city' AND school_year=?", (geo_year,))
     }
 
     # ---- city pages ----
@@ -1466,13 +1574,16 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
             continue
         rows.sort(key=lambda s: (not s["scoreable"], -(s["safety_score"] or 0), s["name"] or ""))
         cities_in = sorted(
-            (key, _SLUGS[(st, key)])
-            for key in district_cities.get((st, lea), set())
-            if (st, key) in _SLUGS
+            (key, _SLUGS[(st, key)]) for key in district_cities.get((st, lea), set()) if (st, key) in _SLUGS
         )
         html_doc = render_district_page(
-            st, lea, pretty_district(district_names[(st, lea)]),
-            geo_district.get((st, lea)), rows, cities_in, year or "",
+            st,
+            lea,
+            pretty_district(district_names[(st, lea)]),
+            geo_district.get((st, lea)),
+            rows,
+            cities_in,
+            year or "",
         )
         out_path = os.path.join(dist_dir, "districts", st.lower())
         os.makedirs(out_path, exist_ok=True)
@@ -1487,8 +1598,8 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     editorials = load_editorials()
     # True per-state school counts, so the page chip agrees with the editorial.
     school_counts = {
-        r[0]: r[1] for r in conn.execute(
-            "SELECT state, COUNT(*) FROM schools WHERE state IS NOT NULL GROUP BY state")
+        r[0]: r[1]
+        for r in conn.execute("SELECT state, COUNT(*) FROM schools WHERE state IS NOT NULL GROUP BY state")
     }
 
     # Ranked states drive the /states index (it's a leaderboard), but the set of
@@ -1499,8 +1610,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     ranked_states = [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM geo_rankings WHERE level='state' AND school_year=? "
-            "ORDER BY percentile_rank DESC",
+            "SELECT * FROM geo_rankings WHERE level='state' AND school_year=? ORDER BY percentile_rank DESC",
             (geo_year,),
         )
     ]
@@ -1508,7 +1618,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     os.makedirs(os.path.join(dist_dir, "states"), exist_ok=True)
     states_written = 0
     for st in state_page_keys(conn):
-        s = geo_state.get(st)   # None for unranked states; render_state_page handles it
+        s = geo_state.get(st)  # None for unranked states; render_state_page handles it
         cities = [
             dict(r)
             for r in conn.execute(
@@ -1542,7 +1652,13 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
             key=lambda t: t[0],
         )
         html_doc = render_state_page(
-            st, s, cities, districts, all_cities, all_districts, geo_year or "",
+            st,
+            s,
+            cities,
+            districts,
+            all_cities,
+            all_districts,
+            geo_year or "",
             editorial=editorials.get(st, ""),
             total_schools=school_counts.get(st),
         )
@@ -1588,32 +1704,46 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
         os.makedirs(os.path.join(dist_dir, "rankings", lvl_key), exist_ok=True)
         for st in state_page_keys(conn):
             in_state = [r for r in rows if r["state"] == st]
-            with open(os.path.join(dist_dir, "rankings", lvl_key, f"{st.lower()}.html"),
-                      "w", encoding="utf-8") as f:
+            with open(
+                os.path.join(dist_dir, "rankings", lvl_key, f"{st.lower()}.html"), "w", encoding="utf-8"
+            ) as f:
                 f.write(render_rankings_page(lvl_key, st, in_state, geo_year or ""))
             rankings_written += 1
 
     for kind, counts in (
-        ("districts", [
-            (r[0], r[1]) for r in conn.execute(
-                "SELECT state, COUNT(DISTINCT nces_lea_id) FROM schools "
-                "WHERE state IS NOT NULL GROUP BY state ORDER BY state")
-        ]),
-        ("cities", [
-            (r[0], r[1]) for r in conn.execute(
-                "SELECT state, COUNT(DISTINCT UPPER(TRIM(city))) FROM schools "
-                "WHERE city IS NOT NULL AND TRIM(city) != '' GROUP BY state ORDER BY state")
-        ]),
+        (
+            "districts",
+            [
+                (r[0], r[1])
+                for r in conn.execute(
+                    "SELECT state, COUNT(DISTINCT nces_lea_id) FROM schools "
+                    "WHERE state IS NOT NULL GROUP BY state ORDER BY state"
+                )
+            ],
+        ),
+        (
+            "cities",
+            [
+                (r[0], r[1])
+                for r in conn.execute(
+                    "SELECT state, COUNT(DISTINCT UPPER(TRIM(city))) FROM schools "
+                    "WHERE city IS NOT NULL AND TRIM(city) != '' GROUP BY state ORDER BY state"
+                )
+            ],
+        ),
     ):
         with open(os.path.join(dist_dir, f"{kind}.html"), "w", encoding="utf-8") as f:
             f.write(render_collection_index(kind, counts, geo_year or ""))
 
     from school_safety_db.web import queries as _q
+
     os.makedirs(os.path.join(dist_dir, "guide"), exist_ok=True)
-    with open(os.path.join(dist_dir, "guide", "affordable-safe-schools.html"),
-              "w", encoding="utf-8") as f:
-        f.write(render_affordable_safe_guide(
-            _q.get_affordable_safe(conn, geo_year, None, 25, 100), geo_year or ""))
+    with open(os.path.join(dist_dir, "guide", "affordable-safe-schools.html"), "w", encoding="utf-8") as f:
+        f.write(
+            render_affordable_safe_guide(
+                _q.get_affordable_safe(conn, geo_year, None, 25, 100), geo_year or ""
+            )
+        )
 
     with open(os.path.join(dist_dir, "limitations.html"), "w", encoding="utf-8") as f:
         f.write(render_limitations_page())
@@ -1638,12 +1768,11 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
 
 # ---------------------------------------------------------------- sitemap ----
 
+
 def _sitemap_xml(urls: list[tuple[str, str]]) -> str:
     """`urls` is (loc, lastmod) pairs — lastmod varies by URL class, so it can
     no longer be one value stamped across the whole file."""
-    entries = "".join(
-        f"<url><loc>{_e(u)}</loc><lastmod>{lastmod}</lastmod></url>" for u, lastmod in urls
-    )
+    entries = "".join(f"<url><loc>{_e(u)}</loc><lastmod>{lastmod}</lastmod></url>" for u, lastmod in urls)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -1703,15 +1832,11 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
     ]
     district_urls = [
         (f"{BASE_URL}{district_url(st, slug)}", lastmods["geo"])
-        for (st, _lea), slug in sorted(
-            district_slug_map(conn).items(), key=lambda kv: (kv[0][0], kv[1])
-        )
+        for (st, _lea), slug in sorted(district_slug_map(conn).items(), key=lambda kv: (kv[0][0], kv[1]))
     ]
     # Same source of truth as the page generator, or the two disagree and we
     # submit URLs that were never written (AS/BI/GU/MP/VI served blank pages).
-    state_urls = [
-        (f"{BASE_URL}{state_url(st)}", lastmods["geo"]) for st in state_page_keys(conn)
-    ]
+    state_urls = [(f"{BASE_URL}{state_url(st)}", lastmods["geo"]) for st in state_page_keys(conn)]
     # /rankings and /guide/affordable-safe-schools are deliberately absent:
     # they are SPA-only, with no pre-rendered HTML, so submitting them asks
     # Google to index a 1.4KB empty shell. Re-add them when they get generated
@@ -1728,10 +1853,7 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         # Back in the sitemap now that it is pre-rendered rather than an
         # SPA-only route serving the homepage's body.
         (f"{BASE_URL}/guide/affordable-safe-schools", lastmods["geo"]),
-        *(
-            (f"{BASE_URL}/rankings/{lvl}", lastmods["geo"])
-            for lvl in ("cities", "districts", "states")
-        ),
+        *((f"{BASE_URL}/rankings/{lvl}", lastmods["geo"]) for lvl in ("cities", "districts", "states")),
         *(
             (f"{BASE_URL}/rankings/{lvl}/{st.lower()}", lastmods["geo"])
             for lvl in ("cities", "districts")
@@ -1755,8 +1877,7 @@ def generate_sitemap(conn, dist_dir: str) -> dict:
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         + "".join(
-            f"<sitemap><loc>{BASE_URL}/{n}</loc><lastmod>{lastmod}</lastmod></sitemap>"
-            for n in shard_names
+            f"<sitemap><loc>{BASE_URL}/{n}</loc><lastmod>{lastmod}</lastmod></sitemap>" for n in shard_names
         )
         + "</sitemapindex>\n"
     )

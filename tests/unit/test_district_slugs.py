@@ -35,7 +35,9 @@ def add(c, sid, lea, name, state="NV"):
 def test_slug_comes_from_the_name_not_the_id(conn):
     add(conn, "320048000001", "3200480", "Washoe County School District")
     assert district_slug_map(conn)[("NV", "3200480")] == "washoe-county-school-district"
-    assert district_url("NV", "washoe-county-school-district") == "/districts/nv/washoe-county-school-district"
+    assert (
+        district_url("NV", "washoe-county-school-district") == "/districts/nv/washoe-county-school-district"
+    )
 
 
 def test_same_name_different_leas_get_distinct_slugs(conn):

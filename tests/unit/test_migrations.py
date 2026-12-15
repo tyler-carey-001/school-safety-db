@@ -209,6 +209,7 @@ def test_real_migrations_directory_is_valid():
 
 # ------------------------------------------------- fresh vs pre-migration DB
 
+
 def test_fresh_db_is_stamped_at_head_not_replayed(migdir):
     """The trap: schema.sqlite.sql always builds the CURRENT shape, so a
     brand-new DB already has every column the migrations add. Stamping it at 0
@@ -294,10 +295,9 @@ def test_real_migrations_reach_a_pre_migration_database():
         try:
             fresh.executescript(SCHEMA_PATH.read_text())
             for table in ("scores", "geo_rankings", "scores_archive"):
-                assert (
-                    {r[1] for r in old.execute(f"PRAGMA table_info({table})")}
-                    == {r[1] for r in fresh.execute(f"PRAGMA table_info({table})")}
-                ), table
+                assert {r[1] for r in old.execute(f"PRAGMA table_info({table})")} == {
+                    r[1] for r in fresh.execute(f"PRAGMA table_info({table})")
+                }, table
         finally:
             fresh.close()
 

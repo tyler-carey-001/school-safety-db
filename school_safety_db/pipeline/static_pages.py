@@ -29,9 +29,11 @@ import re
 # STATE_NAMES/state_name moved to school_safety_db.states so web/queries.py can
 # use them for search without importing this module (which imports web.queries —
 # that would cycle). Re-exported below because seo_pages imports them from here.
+from school_safety_db.pipeline.crdc_process import MIN_ENROLLMENT
 from school_safety_db.pipeline.indexing import ROBOTS_NOINDEX, is_indexable
 from school_safety_db.states import STATE_NAMES, state_name  # noqa: F401
 from school_safety_db.web import queries
+from school_safety_db.web.narrative import NO_SCORE_NOT_UNSAFE
 
 SITE_NAME = "School Safety Index"
 BASE_URL = "https://schoolsafetyindex.com"
@@ -45,12 +47,45 @@ COLORS = {
     "mutedSolid": "#5F706C",
     "line": "#DDE5E1",
     "safe": "#157F63",
-    "caution": "#B8801F",
+    "caution": "#8A5A00",
     "serious": "#A93A3A",
-    "gray": "#8A9691",
+    "gray": "#6B7772",
 }
 MIX_COLOR = {"serious": COLORS["serious"], "moderate": COLORS["caution"], "minor": COLORS["safe"]}
-MIX_LABEL = {"serious": "Serious / violent", "moderate": "Moderate", "minor": "Minor / conduct"}
+# Below this many incidents the mix-bar percentages are mostly noise.
+SMALL_N = 10
+SEAL_CAPTION = (
+    "rates how complete this school's federal incident report is. It is not a grade for safety or teaching."
+)
+PER_K_NOTE = (
+    "Rates are adjusted for school size: a small school's rate is pulled toward the rate of "
+    "similar-sized schools, so it can be above zero even when no serious incidents were reported. "
+    "Averages cover scored schools only."
+)
+PER_K_NOTE_UNSCORED = (
+    "This school's own rate is not shown because its record is too thin to compare. "
+    "Averages cover scored schools only."
+)
+QUESTIONS_LEAD = (
+    "This page shows only what the school reported to the federal government. "
+    "The principal or district office can tell you more."
+)
+QUESTIONS = (
+    "How are fights, threats and bullying recorded at this school?",
+    "Where can I see this year's discipline numbers?",
+)
+CRDC_URL = "https://civilrightsdata.ed.gov/"
+PEERS_NOTE = "The highest-scoring schools in the district are listed first."
+INCIDENT_TABLE_NOTE = (
+    "These are the counts the school reported to the federal government. "
+    "A 0 means the school reported none. It does not confirm that none happened. "
+    "\u201cNo figure\u201d means the federal data has no number for that category."
+)
+MIX_LABEL = {
+    "serious": "Serious (violent or police-involved)",
+    "moderate": "Moderate",
+    "minor": "Minor / conduct",
+}
 
 
 def _ld_script(data: dict) -> str:
@@ -214,10 +249,13 @@ def score_chip(score, scoreable) -> str:
     """Small colored score badge used in school-list tables (peer section here,
     city/state pages in seo_pages.py)."""
     color = _score_color(score, scoreable)
-    label = str(round(score)) if (scoreable and score is not None) else "—"
+    # "No score", not a dash: a dash reads as a loading error, is skipped by
+    # screen readers and survives translation as a dash.
+    label = str(round(score)) if (scoreable and score is not None) else "No score"
+    size = "13px" if label != "No score" else "11.5px"
     return (
-        f'<span style="display:inline-block;min-width:34px;text-align:center;font-weight:700;'
-        f'font-size:13px;color:#fff;background:{color};border-radius:6px;padding:3px 8px;">{label}</span>'
+        f'<span style="display:inline-block;min-width:34px;text-align:center;font-weight:700;white-space:nowrap;'
+        f'font-size:{size};color:#fff;background:{color};border-radius:6px;padding:3px 8px;">{label}</span>'
     )
 
 
@@ -254,7 +292,10 @@ def _meta_description(r: dict) -> str:
 def _mix_bar_html(mix: dict) -> str:
     total = mix["serious"] + mix["moderate"] + mix["minor"]
     if not total:
-        return f'<p style="color:{COLORS["mutedSolid"]};font-style:italic;">No incidents reported in any category.</p>'
+        return (
+            f'<p style="color:{COLORS["mutedSolid"]};font-style:italic;">'
+            "The school reported no incidents in any category.</p>"
+        )
     segments = []
     legend = []
     for key in ("serious", "moderate", "minor"):
@@ -276,7 +317,16 @@ def _mix_bar_html(mix: dict) -> str:
         f'<div style="display:flex;height:34px;border-radius:6px;overflow:hidden;border:1px solid {COLORS["line"]};">'
         f"{''.join(segments)}</div>"
         f'<div style="margin-top:10px;">{"".join(legend)}</div>'
+        f'<p style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:10px 0 0;">{_e(mix_note(total))}</p>'
     )
+
+
+def mix_note(total: int) -> str:
+    """Caption under the severity bar. Same wording as MixBar.jsx."""
+    note = f"Share of the {total:,} incident{'' if total == 1 else 's'} this school reported."
+    if total < SMALL_N:
+        note += " With so few incidents, one more or one fewer changes these percentages a lot."
+    return note
 
 
 def _per_k_html(per_k: list) -> str:
@@ -288,34 +338,45 @@ def _per_k_html(per_k: list) -> str:
         width = round(100 * p["value"] / max_val)
         rows.append(
             f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">'
-            f'<div style="width:110px;font-size:12.5px;color:{COLORS["mutedSolid"]};">{_e(p["name"])}</div>'
+            f'<div style="min-width:110px;font-size:12.5px;color:{COLORS["mutedSolid"]};">{_e(p["name"])}</div>'
             f'<div style="flex:1;background:#EEF1EF;border-radius:4px;overflow:hidden;">'
             f'<div style="width:{width}%;background:{COLORS["ink"]};height:18px;"></div></div>'
-            f'<div style="width:50px;text-align:right;font-size:12.5px;font-weight:600;">{p["value"]}</div>'
+            f'<div style="min-width:50px;text-align:right;font-size:12.5px;font-weight:600;">{p["value"]}</div>'
             f"</div>"
         )
     return "".join(rows)
 
 
 def _incident_table_html(rows: list) -> str:
-    visible = [r for r in rows if r["count"] is not None]
-    if not visible:
+    # A category with no count is shown, in grey, rather than dropped: the
+    # verdict says "a few left blank", and a parent should be able to see
+    # which. A blank is not a zero and must not look like one.
+    if not any(r["count"] is not None for r in rows):
         return f'<p style="color:{COLORS["mutedSolid"]};font-style:italic;">No incident categories reported for this school year.</p>'
     trs = []
-    for r in visible:
+    for r in rows:
         tier_label = MIX_LABEL.get(r["tier"], "").split(" ")[0]
+        if r["count"] is None:
+            count_cell = (
+                f'<td style="padding:8px 6px;text-align:right;color:{COLORS["mutedSolid"]};'
+                f'font-style:italic;">no figure</td>'
+            )
+        else:
+            count_cell = f'<td style="padding:8px 6px;text-align:right;font-weight:600;">{r["count"]:,}</td>'
         trs.append(
             f'<tr style="border-top:1px solid {COLORS["line"]};">'
-            f'<td style="padding:8px 6px;">{_e(r["label"])}</td>'
-            f'<td style="padding:8px 6px;text-align:right;font-weight:600;">{r["count"]}</td>'
+            f'<th scope="row" style="padding:8px 6px;text-align:left;font-weight:400;">{_e(r["label"])}</th>'
+            f"{count_cell}"
             f'<td style="padding:8px 6px;text-align:right;">'
             f'<span style="font-size:11px;font-weight:700;color:#fff;background:{MIX_COLOR.get(r["tier"], COLORS["gray"])};'
             f'border-radius:4px;padding:2px 7px;">{_e(tier_label)}</span></td></tr>'
         )
     return (
+        f'<p style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:0 0 10px;">{INCIDENT_TABLE_NOTE}</p>'
         '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
         f'<thead><tr style="text-align:left;color:{COLORS["mutedSolid"]};font-size:11.5px;letter-spacing:0.08em;">'
-        "<th>CATEGORY</th><th style='text-align:right;'>COUNT</th><th style='text-align:right;'>TIER</th></tr></thead>"
+        '<th scope="col">TYPE OF INCIDENT</th><th scope="col" style="text-align:right;">REPORTED BY SCHOOL</th>'
+        '<th scope="col" style="text-align:right;">SEVERITY</th></tr></thead>'
         f"<tbody>{''.join(trs)}</tbody></table>"
     )
 
@@ -334,7 +395,8 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
         rank_line = (
             f'<p style="font-size:13.5px;margin:0 0 12px;color:{COLORS["mutedSolid"]};">'
             f'{_e(r["name"])} ranks <strong style="color:{COLORS["ink"]};">#{dr["rank"]} of '
-            f"{dr['total']}</strong> scoreable schools in this district.</p>"
+            f"{dr['total']}</strong> schools with a score in this district. All grade levels are "
+            f"ranked together, and schools with no score are not ranked.</p>"
         )
 
     trs = []
@@ -361,13 +423,57 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
     <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
       <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 10px;">Other schools in this district</h2>
       {rank_line}
+      <p style="font-size:12.5px;margin:0 0 8px;color:{COLORS["mutedSolid"]};">{PEERS_NOTE}</p>
+      <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
         <thead><tr style="text-align:left;color:{COLORS["mutedSolid"]};font-size:11.5px;letter-spacing:0.08em;">
-        <th>SCHOOL</th><th>GRADES</th><th style="text-align:right;">SCORE</th><th style="text-align:right;">GRADE</th></tr></thead>
+        <th scope="col">SCHOOL</th><th scope="col">GRADE LEVELS</th><th scope="col" style="text-align:right;">SAFETY SCORE</th><th scope="col" style="text-align:right;">REPORTING GRADE</th></tr></thead>
         <tbody>{"".join(trs)}</tbody>
       </table>
+      </div>
       {city_link}
     </section>"""
+
+
+def score_meaning(score: float) -> str:
+    """One plain sentence under the big number. The score is a national
+    percentile, and without this line "58" reads as a failing school grade.
+    Same wording as scoreMeaning() in SchoolReportPage.jsx."""
+    n = round(score)
+    if n < 1:
+        return "In the lowest 1% of scored U.S. schools on reported incidents. Higher is better."
+    if n > 99:
+        return "In the top 1% of scored U.S. schools on reported incidents. Higher is better."
+    return f"Better than {n} of every 100 scored U.S. schools on reported incidents. Higher is better."
+
+
+def no_score_detail(r: dict) -> str:
+    """Body of the "Why no score?" box (plain text; caller escapes nothing
+    because there is no data-derived text in it beyond rounded numbers)."""
+    grade = r.get("transparency_grade")
+    expected = r.get("expected_incidents")
+    if grade in ("D", "E") and expected:
+        # expected_incidents is the rate of a LOW-reporting peer (25th
+        # percentile, pipeline/peers.py), so "typically" would overstate it.
+        detail = (
+            f"Even low-reporting schools of this size and grade range report about "
+            f"{round(expected):,} incidents in a year. This school reported far fewer. "
+            f"We cannot tell from the data whether that was a quiet year or an incomplete "
+            f"report, so we give no score."
+        )
+    elif grade == "C":
+        detail = (
+            "This school reported almost no incidents. For a school this size that can be "
+            "true. But it does not show that the school is safe, so we give no score."
+        )
+    elif grade in ("A", "B"):
+        detail = (
+            f"This school has fewer than {MIN_ENROLLMENT} students on record. With so few "
+            f"students, one incident would change the rate too much to score fairly."
+        )
+    else:
+        detail = "This school's record doesn't cover enough of the federal categories to support a score."
+    return f"{detail} {NO_SCORE_NOT_UNSAFE} Many schools have no score for the same reason."
 
 
 def render_school_page(r: dict, city_slug: str | None = None, district_slug: str | None = None) -> str:
@@ -483,14 +589,30 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
     # so they drag down the good pages beside them. See pipeline/indexing.py.
     robots_meta = "" if is_indexable(r) else ROBOTS_NOINDEX + "\n"
 
-    score_block = (
-        f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:64px;font-weight:700;"
-        f'line-height:1;color:{color};">{round(r["safety_score"]) if r["scoreable"] else "—"}</div>'
-        f'<div style="font-size:11px;letter-spacing:0.12em;font-weight:700;color:{COLORS["mutedSolid"]};margin-top:4px;">'
-        f"{'SAFETY SCORE / 100' if r['scoreable'] else 'INSUFFICIENT DATA'}</div>"
-    )
+    year = r["school_year"]
+    # No scores row at all: nothing to chart or tabulate. One message (the
+    # verdict) instead of three slightly different ones blaming the school.
+    has_record = bool(r["transparency_grade"] or r["rows"])
+
+    if r["scoreable"]:
+        score_block = (
+            f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:64px;font-weight:700;"
+            f'line-height:1;color:{color};">{round(r["safety_score"])}</div>'
+            f'<div style="font-size:11px;letter-spacing:0.12em;font-weight:700;color:{COLORS["mutedSolid"]};margin-top:4px;">'
+            f"SAFETY SCORE</div>"
+            f'<div style="font-size:12.5px;color:{COLORS["ink"]};margin-top:6px;max-width:190px;line-height:1.4;">'
+            f"{_e(score_meaning(r['safety_score']))}</div>"
+        )
+    else:
+        score_block = (
+            f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:34px;font-weight:700;"
+            f'line-height:1.1;color:{color};">No score</div>'
+            f'<div style="font-size:11px;letter-spacing:0.12em;font-weight:700;color:{COLORS["mutedSolid"]};margin-top:4px;">'
+            f"NOT ENOUGH DATA</div>"
+        )
 
     grade_seal = ""
+    seal_caption = ""
     if r["transparency_grade"]:
         seal_color = (
             COLORS["safe"]
@@ -498,33 +620,33 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
             else (COLORS["caution"] if r["scoreable"] else COLORS["gray"])
         )
         grade_seal = (
-            f'<div style="width:92px;height:92px;border-radius:50%;border:3px double {seal_color};'
+            f'<div role="img" aria-label="Reporting grade {_e(r["transparency_grade"])}" '
+            f'style="width:92px;height:92px;border-radius:50%;border:3px double {seal_color};'
             f"color:{seal_color};display:flex;flex-direction:column;align-items:center;justify-content:center;"
             f'flex-shrink:0;">'
             f"<div style=\"font-family:'Zilla Slab',Georgia,serif;font-size:40px;font-weight:700;line-height:1;\">"
             f"{_e(r['transparency_grade'])}</div>"
-            f'<div style="font-size:8.5px;letter-spacing:0.14em;font-weight:700;">TRANSPARENCY</div></div>'
+            f'<div style="font-size:9.5px;letter-spacing:0.1em;font-weight:700;">REPORTING</div></div>'
+        )
+        seal_caption = (
+            f'<p style="flex:1 1 100%;font-size:12.5px;color:{COLORS["mutedSolid"]};margin:0;'
+            f'border-top:1px solid {COLORS["line"]};padding-top:12px;">'
+            f'<strong style="color:{COLORS["ink"]};">Reporting grade {_e(r["transparency_grade"])}</strong> '
+            f"(also called the transparency grade) {SEAL_CAPTION} "
+            f'<a href="/methodology">How grades work</a></p>'
+        )
+
+    year_note = ""
+    if year:
+        year_note = (
+            f'<p style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:8px 0 0;">'
+            f"Based on the {_e(year)} school year, the latest federal data. "
+            f"Nothing after that year is included.</p>"
         )
 
     no_score_note = ""
-    if not r["scoreable"]:
-        grade = r.get("transparency_grade")
-        expected = r.get("expected_incidents")
-        if grade in ("D", "E") and expected:
-            detail = (
-                f"Schools of this size and grade range typically report about "
-                f"{round(expected):,} incidents in a collection year; this one reported "
-                f"almost none. A record that thin can't support a safety score in either "
-                f"direction, so we don't publish one."
-            )
-        elif grade == "C":
-            detail = (
-                "This school reported almost nothing. At its size a genuine zero is common "
-                "enough that we won't call the record implausible — but it isn't evidence of "
-                "safety either, so there's no score."
-            )
-        else:
-            detail = "This school's record doesn't cover enough of the federal categories to support a score."
+    if not r["scoreable"] and has_record:
+        detail = no_score_detail(r)
         # Fully-virtual schools have no campus, so a zero is genuine. NCES ships
         # no virtual flag we can load (school_type has only four values), so
         # this is a name match — but shipping a D/E on a cyber charter with no
@@ -558,13 +680,59 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
         + "</div>"
     )
 
+    card = (
+        f'style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};'
+        f'border-radius:10px;padding:20px 22px;margin-bottom:14px;"'
+    )
+    h2 = "style=\"font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;\""
+    small = f'style="font-size:12.5px;color:{COLORS["mutedSolid"]};margin:10px 0 0;"'
+
+    # An unscored school gets no bar of its own: a "0.8 vs district 8.9" bar
+    # is exactly the comparison the withheld score refuses to make.
+    per_k = r["perK"] if r["scoreable"] else [p for p in r["perK"] if p["name"] != "This school"]
     per_k_section = ""
-    if r["perK"]:
+    if per_k and has_record:
+        if r["scoreable"]:
+            n_serious = r["mix"]["serious"]
+            counted = (
+                f" This school reported {n_serious:,} serious incident{'' if n_serious == 1 else 's'}"
+                + (f" among {r['enrollment']:,} students." if r["enrollment"] else ".")
+            )
+            per_k_note = PER_K_NOTE + counted
+        else:
+            per_k_note = PER_K_NOTE_UNSCORED
         per_k_section = f"""
-      <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
-        <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Serious incidents per 1,000 students</h2>
-        {_per_k_html(r["perK"])}
+      <section {card}>
+        <h2 {h2}>Serious incidents per 1,000 students</h2>
+        {_per_k_html(per_k)}
+        <p {small}>{_e(per_k_note)}</p>
       </section>"""
+
+    mix_section = table_section = ""
+    if has_record:
+        mix_section = f"""
+    <section {card}>
+      <h2 {h2}>What kind of incidents?</h2>
+      {_mix_bar_html(r["mix"])}
+    </section>"""
+        table_section = f"""
+    <section {card}>
+      <h2 {h2}>Reported incidents</h2>
+      {_incident_table_html(r["rows"])}
+    </section>"""
+
+    asked_year = f" for {_e(year)}" if year else ""
+    questions_section = f"""
+    <section {card}>
+      <h2 {h2}>Questions to ask the school</h2>
+      <p style="font-size:13.5px;margin:0 0 8px;">{QUESTIONS_LEAD}</p>
+      <ul style="font-size:13.5px;margin:0 0 10px;padding-left:20px;line-height:1.6;">
+        <li>What did this school report to the federal Civil Rights Data Collection{asked_year}?</li>
+        <li>{QUESTIONS[0]}</li>
+        <li>{QUESTIONS[1]}</li>
+      </ul>
+      <p style="font-size:13px;margin:0;"><a href="{CRDC_URL}" rel="noopener" style="font-weight:600;">Look up the federal record at civilrightsdata.ed.gov</a></p>
+    </section>"""
 
     return f"""<!doctype html>
 <html lang="en">
@@ -588,7 +756,10 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
   @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Public+Sans:wght@400;600;700&display=swap');
   body {{ margin:0; background:{COLORS["paper"]}; font-family:'Public Sans',-apple-system,'Segoe UI',sans-serif; color:{COLORS["ink"]}; }}
   a {{ color:{COLORS["ink"]}; }}
-  nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin-right:20px; }}
+  nav a {{ text-decoration:none; font-size:13.5px; font-weight:600; margin:0 10px; display:inline-block; white-space:nowrap; line-height:1.9; }}
+  :focus-visible {{ outline:3px solid {COLORS["ink"]}; outline-offset:2px; }}
+  .skip {{ position:absolute; left:-9999px; }}
+  .skip:focus {{ left:8px; top:8px; background:{COLORS["card"]}; padding:8px 12px; z-index:1000; }}
   /* Agents print these to hand to clients — strip chrome, keep the report. */
   @media print {{
     nav, .no-print, #school-map {{ display:none !important; }}
@@ -597,12 +768,13 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
 </style>
 </head>
 <body>
-<nav style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
+<a class="skip" href="#main">Skip to main content</a>
+<nav aria-label="Main" style="border-bottom:1px solid {COLORS["line"]};background:{COLORS["card"]};padding:14px 16px;text-align:center;">
   <a href="/">Search</a><a href="/rankings">Rankings</a><a href="/guide/affordable-safe-schools">Affordable &amp; Safe Guide</a><a href="/methodology">How It Works</a>
 </nav>
 <div style="max-width:780px;margin:0 auto;padding:26px 16px 60px;">
   <a href="/" class="no-print" style="font-size:13px;color:{COLORS["mutedSolid"]};text-decoration:none;">← Back to search</a>
-  <div style="margin-top:12px;">
+  <main id="main" style="margin-top:12px;">
     <div style="font-size:11.5px;letter-spacing:0.16em;font-weight:700;color:{COLORS["mutedSolid"]};margin-bottom:18px;">
       SCHOOL SAFETY REPORT · {_e(r["school_year"] or "no data yet")}
     </div>
@@ -613,22 +785,20 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
                      border-top:5px solid {color};padding:22px 22px 20px;display:flex;gap:22px;align-items:center;flex-wrap:wrap;">
       <div style="flex-shrink:0;">{score_block}</div>
       {grade_seal}
-      <p style="flex:1 1 260px;font-size:14.5px;line-height:1.55;margin:0;">{_e(r["verdict"])}</p>
+      <div style="flex:1 1 260px;">
+        <p style="font-size:14.5px;line-height:1.55;margin:0;">{_e(r["verdict"])}</p>
+        {year_note}
+      </div>
+      {seal_caption}
     </section>
 
     {no_score_note}
 
     {location_section}
-
-    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
-      <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">What kind of incidents?</h2>
-      {_mix_bar_html(r["mix"])}
-    </section>
+    {mix_section}
     {per_k_section}
-    <section style="background:{COLORS["card"]};border:1px solid {COLORS["line"]};border-radius:10px;padding:20px 22px;margin-bottom:14px;">
-      <h2 style="font-family:'Zilla Slab',Georgia,serif;font-size:19px;font-weight:600;margin:0 0 12px;">Reported incidents</h2>
-      {_incident_table_html(r["rows"])}
-    </section>
+    {table_section}
+    {questions_section}
     {peers_section}
     {breadcrumb_line}
 
@@ -636,13 +806,13 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
       <strong style="color:{COLORS["ink"]};"><a href="/methodology">How we score</a> ·
       <a href="/limitations">Limitations</a>.</strong> Scores weight serious, hard-to-hide incidents
       (weapons, assaults, arrests, law-enforcement referrals) most heavily, normalize per 1,000 students, and shrink
-      small-school rates toward the rate of similar-sized schools. The transparency grade is separate: it measures
+      small-school rates toward the rate of similar-sized schools. The reporting (transparency) grade is separate: it measures
       whether a school's own reporting supports any claim about its safety, judged against ~1,500 schools of the
       same size and grade range nationally. We publish no score at all for a record that doesn't. Sources: U.S. Dept.
       of Education Civil Rights Data Collection (2021-22), NCES Common Core of Data. Data reflects what schools
       reported and may undercount actual incidents.
     </footer>
-  </div>
+  </main>
 </div>
 {map_script}
 </body>

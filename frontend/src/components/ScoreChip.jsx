@@ -2,12 +2,17 @@ import { T, scoreColor } from "../styles/tokens.js";
 
 export default function ScoreChip({ score, scoreable }) {
   const c = scoreColor(scoreable ? score : null);
+  const shown = scoreable ? Math.round(score) : null;
   return (
     <div
+      role="img"
+      aria-label={scoreable ? `Safety score ${shown} out of 100` : "No score: not enough data"}
       style={{
         fontFamily: T.display,
         fontWeight: 700,
-        fontSize: 20,
+        fontSize: scoreable ? 20 : 12,
+        lineHeight: scoreable ? undefined : "24px",
+        whiteSpace: "nowrap",
         color: c,
         border: `2px solid ${c}`,
         borderRadius: 8,
@@ -17,7 +22,7 @@ export default function ScoreChip({ score, scoreable }) {
         flexShrink: 0,
       }}
     >
-      {scoreable ? score : "—"}
+      {scoreable ? shown : "No score"}
     </div>
   );
 }

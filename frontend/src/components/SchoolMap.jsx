@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Popup, Tooltip, useMap } from "react-leaflet";
 import { Link } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
 import { T, scoreColor } from "../styles/tokens.js";
@@ -42,7 +42,11 @@ export default function SchoolMap({ schools, height = 380 }) {
   }
 
   return (
-    <div style={{ height, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.line}` }}>
+    <div
+      role="region"
+      aria-label="Map of schools"
+      style={{ height, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.line}` }}
+    >
       {/* preferCanvas: the search map now plots every match (up to 1,000) rather
           than one page of 50. Leaflet's default SVG renderer makes a DOM node per
           marker, which gets visibly slow to pan/zoom at that count; the canvas
@@ -57,18 +61,24 @@ export default function SchoolMap({ schools, height = 380 }) {
         <FitToMarkers points={points} />
         {points.map((s) => {
           const color = scoreColor(s.scoreable ? s.safety_score : null);
+          const scoreText = s.scoreable
+            ? `Safety score ${Math.round(s.safety_score)} out of 100`
+            : "No score";
           return (
             <CircleMarker
               key={s.nces_school_id}
               center={[s.latitude, s.longitude]}
-              radius={8}
+              radius={10}
               pathOptions={{ color: "#fff", weight: 2, fillColor: color, fillOpacity: 0.9 }}
             >
+              <Tooltip>
+                {s.name}: {scoreText}
+              </Tooltip>
               <Popup>
                 <div style={{ fontFamily: T.body, minWidth: 160 }}>
                   <div style={{ fontWeight: 600, marginBottom: 4 }}>{s.name}</div>
                   <div style={{ fontSize: 12.5, color: T.mutedSolid, marginBottom: 6 }}>
-                    {s.scoreable ? `Safety score: ${s.safety_score}/100` : "Insufficient data"}
+                    {s.scoreable ? scoreText : "No score: not enough data"}
                   </div>
                   <Link to={`/schools/${s.nces_school_id}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
                     View report →

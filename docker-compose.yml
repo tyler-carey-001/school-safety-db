@@ -1,0 +1,27 @@
+# Local stack with sample data: `make up`, then open http://localhost:8080
+#
+#   web  nginx: SPA + ~250 pre-rendered pages, proxies /api to `api`
+#   api  FastAPI over a SQLite DB built from fixtures/sample.sql
+#
+# No secrets, volumes or private data. Everything is baked at build time.
+services:
+  api:
+    build:
+      context: .
+      target: api
+    image: school-safety-db-api:local
+    ports:
+      - "8001:8001"   # also reachable directly: http://localhost:8001/docs
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    image: school-safety-db-web:local
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

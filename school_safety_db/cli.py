@@ -30,6 +30,28 @@ def init():
     typer.echo("Database initialized.")
 
 
+@app.command("seed-sample")
+def seed_sample():
+    """Create an empty DB and load the checked-in sample (fixtures/sample.sql).
+
+    For trying the app without the full federal downloads: about 216 schools
+    in four whole districts (NV, RI, DE), with real scores copied from a
+    national run.
+    """
+    init_db()
+    conn = get_conn()
+    try:
+        seed.seed_reference_tables(conn)
+        try:
+            counts = seed.load_sample(conn)
+        except RuntimeError as e:
+            typer.echo(f"seed-sample: {e}", err=True)
+            raise typer.Exit(1)
+    finally:
+        conn.close()
+    typer.echo("Sample loaded: " + ", ".join(f"{n:,} {t}" for t, n in counts.items()))
+
+
 @app.command()
 def migrate(
     dry_run: bool = typer.Option(False, "--dry-run", help="List pending migrations without applying them"),

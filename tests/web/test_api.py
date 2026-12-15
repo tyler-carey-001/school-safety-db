@@ -1,3 +1,5 @@
+import pytest
+
 from school_safety_db.pipeline import ccd
 
 
@@ -246,12 +248,98 @@ def test_level_filter_uses_serves_this_level_semantics(api_client):
     assert "320048000005" not in ids_for("elementary") | ids_for("middle") | ids_for("high")
 
 
-def test_unknown_level_and_sort_degrade_instead_of_erroring(api_client):
+@pytest.mark.parametrize(
+    "path,params,field",
+    [
+        ("/api/schools/search", {"level": "bogus"}, "level"),
+        ("/api/schools/search", {"sort": "bogus"}, "sort"),
+        ("/api/schools/search", {"limit": 101}, "limit"),
+        ("/api/schools/search", {"limit": 0}, "limit"),
+        ("/api/schools/search", {"offset": -1}, "offset"),
+        ("/api/schools/search", {"state": "Nevada"}, "state"),
+        ("/api/schools/search", {"state": "N1"}, "state"),
+        ("/api/schools/search", {"q": "x" * 101}, "q"),
+        ("/api/schools/search", {"limit": "ten"}, "limit"),
+        ("/api/schools/search/map", {"level": "bogus"}, "level"),
+        ("/api/schools/search/map", {"state": "NEV"}, "state"),
+        ("/api/rankings", {"level": "planet"}, "level"),
+        ("/api/rankings", {"order": "worst"}, "order"),
+        ("/api/rankings", {"limit": 201}, "limit"),
+        ("/api/rankings", {"school_year": "2021"}, "school_year"),
+        ("/api/rankings/affordable-safe", {"price_percentile_max": 0}, "price_percentile_max"),
+        ("/api/rankings/affordable-safe", {"price_percentile_max": 101}, "price_percentile_max"),
+        ("/api/rankings/affordable-safe", {"limit": 101}, "limit"),
+    ],
+)
+def test_invalid_query_params_return_422_naming_the_field(api_client, path, params, field):
+    """A bad value is rejected with the parameter named, never silently
+    replaced by a default (which hides client bugs) or passed to SQL."""
+    client, _ = api_client
+    resp = client.get(path, params=params)
+    assert resp.status_code == 422
+    assert [e["loc"] for e in resp.json()["detail"]] == [["query", field]]
+
+
+def test_boundary_values_are_accepted(api_client):
     client, get_conn = api_client
     _seed_levels_and_scores(get_conn)
-    resp = client.get("/api/schools/search", params={"q": "Testville", "level": "bogus", "sort": "bogus"})
+    ok = client.get("/api/schools/search", params={"limit": 100, "offset": 0, "state": "nv", "sort": "name"})
+    assert ok.status_code == 200
+    assert ok.json()["limit"] == 100
+    assert client.get("/api/rankings", params={"limit": 200, "school_year": "2021-22"}).status_code == 200
+
+
+def test_health_reports_database_and_row_counts(api_client):
+    client, get_conn = api_client
+    _seed_one_school(get_conn)
+    resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["total"] == 5  # falls back to unfiltered / relevance
+    body = resp.json()
+    assert body["status"] == "ok" and body["database"] == "ok"
+    assert body["counts"]["schools"] == 1
+    assert body["counts"]["scored_schools"] == 1
+
+
+def test_health_is_503_when_the_database_is_unusable(api_client, monkeypatch):
+    import sqlite3
+
+    from school_safety_db.web import api
+
+    def broken():
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(api, "get_conn", broken)
+    client, _ = api_client
+    resp = client.get("/api/health")
+    assert resp.status_code == 503
+    assert resp.json() == {"status": "unavailable", "database": "unreachable", "error": "OperationalError"}
+
+
+def test_every_request_is_logged_with_method_path_status_and_latency(api_client, caplog):
+    import logging
+    import re
+
+    client, _ = api_client
+    # at_level(logger=...) attaches caplog's handler to this non-propagating logger.
+    with caplog.at_level(logging.INFO, logger="school_safety_db.access"):
+        client.get("/api/schools/search", params={"q": "secret search", "limit": 5})
+        client.get("/api/schools/000000000000")
+        client.get("/api/schools/search", params={"limit": 999})
+    lines = [r.getMessage() for r in caplog.records if r.name == "school_safety_db.access"]
+    assert len(lines) == 3
+    assert re.fullmatch(r"GET /api/schools/search 200 \d+\.\dms", lines[0])
+    assert re.fullmatch(r"GET /api/schools/000000000000 404 \d+\.\dms", lines[1])
+    assert re.fullmatch(r"GET /api/schools/search 422 \d+\.\dms", lines[2])
+    assert "secret" not in "".join(lines)  # query strings stay out of the log
+
+
+def test_openapi_docs_are_served(api_client):
+    client, _ = api_client
+    assert client.get("/docs").status_code == 200
+    spec = client.get("/openapi.json").json()
+    assert "/api/health" in spec["paths"]
+    limit = next(p for p in spec["paths"]["/api/schools/search"]["get"]["parameters"] if p["name"] == "limit")
+    assert limit["schema"]["maximum"] == 100
 
 
 def test_sort_by_safety_puts_unscored_last_in_both_directions(api_client):
@@ -371,12 +459,6 @@ def test_rankings_never_returns_unrankable_rows(api_client):
     assert "Tinytown" not in names  # rankable=0, must never appear
     assert names == ["Houston", "Austin"]  # ordered safest-first by default
     assert body["results"][0]["rank"] == 1
-
-
-def test_rankings_invalid_level_returns_400(api_client):
-    client, _ = api_client
-    resp = client.get("/api/rankings", params={"level": "planet"})
-    assert resp.status_code == 400
 
 
 def test_rankings_least_safe_order_reverses(api_client):

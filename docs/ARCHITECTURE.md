@@ -254,7 +254,16 @@ scoring with nothing to divide by.
   mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
   `district_rank` for the district comparison shown on the static pages)
 - `GET /api/schools/{nces_school_id}/trend` — score history for that school
+- `GET /api/health` — 200 with row counts when the database answers, 503 when it does not
 - `GET /api/stats` — DB summary counts
+
+Query parameters are validated by FastAPI before any SQL runs: `limit` is
+1 to 100 on search (1 to 200 on rankings), `offset` is 0 or more, `sort`,
+`level` and `order` are closed sets, `state` is a two-letter code, and `q` is
+at most 100 characters. A bad value returns 422 naming the parameter; nothing
+falls back to a default. Interactive docs are at `/docs`, the schema at
+`/openapi.json`. Every request is logged as `METHOD path status latency` on
+the `school_safety_db.access` logger, without the query string.
 
 ### Search: a truncated list must never look like a complete one
 

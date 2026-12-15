@@ -1,6 +1,6 @@
 # Architecture
 
-Design notes and the reasons behind them. Operational detail (hosts, deploys, nginx) is in [OPERATIONS.md](OPERATIONS.md). Open work is tracked in GitHub issues.
+Design notes and the reasons behind them. The five decisions that shaped the project most are written up as short records in [decisions/](decisions/README.md). Operational detail (hosts, deploys, nginx) is in [OPERATIONS.md](OPERATIONS.md). Open work is tracked in GitHub issues and listed at the end of this document.
 
 ## What this is
 
@@ -17,26 +17,66 @@ scorer was deleted, not refactored; see below.)
 A historical prototype (mock data, a Postgres schema, a first-draft scoring script)
 is kept outside this repo. This project is the real, buildable version of those ideas.
 
-## Data model
+## Data flow
 
-- **`schools`** / **`school_years`** — the spine, from NCES CCD (name,
-  address, lat/long, enrollment). Everything else joins on `nces_school_id`
-  (12-char: 7-char LEAID + 5-char school ID).
-- **`incident_categories`** — canonical taxonomy with a `severity_tier`
-  (3=serious/hard-to-hide, 2=moderate, 1=minor, 0=discipline action) that WE
-  assign, never trusted from the source.
-- **`incidents`** — one row per (school, year, source, category) count, with
-  `count_status` distinguishing a real zero from suppressed/missing data.
-- **`scores`** — batch-computed output the API reads from: `safety_score`
-  (0-100), `transparency_grade` (A-F, **all six reachable** as of METHOD_VERSION
-  1.0.0), `scoreable` (false = display "insufficient data", never a score),
-  `flags`, plus the peer-comparison inputs behind the grade
-  (`peer_reference_rate`, `expected_incidents`, `reported_ratio`,
-  `categories_reported`, `peer_cohort`). Pre-1.0.0 rows are kept in
-  `scores_archive` as the rollback and grade-diff source.
-- **`id_crosswalk`** — maps each source's native school ID to `nces_school_id`.
-  Trivial for CRDC (its COMBOKEY already *is* the NCES ID); becomes load-bearing
-  once a state scraper with genuinely different IDs is added.
+```
+Federal and public sources            Pipeline stages (CLI, run in order)        Outputs
+--------------------------            -----------------------------------        -------
+NCES CCD directory          ->  load-ccd                                  \
+CRDC incident files         ->  process-crdc -> load-incidents             \
+NCES school geocodes        ->  load-geocodes                               >  SQLite file
+Zillow ZHVI home values     ->  download-zhvi -> load-zhvi                 /
+                                compute-scores -> compute-rankings        /
+
+SQLite  ->  FastAPI (read-only JSON under /api/)                 \
+SQLite  ->  generate-static-pages, generate-geo-pages,            >  nginx  ->  visitor
+            generate-sitemap (pre-rendered HTML in dist/)        /
+            React SPA build (search page, school report route)  /
+```
+
+1. **Sources.** The Civil Rights Data Collection (CRDC) supplies incident
+   counts. The NCES Common Core of Data (CCD) supplies the school directory.
+   NCES geocodes supply coordinates. Zillow's ZHVI supplies city home values.
+2. **Pipeline.** Each stage is a CLI command in `school_safety_db/cli.py`
+   backed by a module in `school_safety_db/pipeline/`. Stages run in a fixed
+   order because of foreign keys: schools, then incidents, then scores, then
+   rankings.
+3. **SQLite.** One file holds everything the site serves. See
+   [decisions/0001](decisions/0001-sqlite-over-postgres.md).
+4. **Serving.** nginx serves pre-rendered HTML from disk and proxies `/api/`
+   to FastAPI. The React app handles search and client-side navigation to a
+   school report.
+
+### Why pre-render
+
+A client-rendered page gives a crawler an empty shell, and this site depends
+on each school having its own indexable page. So the pipeline writes about
+140,000 HTML files that are readable without JavaScript, and nginx serves
+them directly. The cost is a second renderer for the school page, which a
+parity test keeps in step with the React one. The full reasoning is in
+[decisions/0002](decisions/0002-static-prerendering.md).
+
+## Schema overview
+
+Defined in `sql/schema.sqlite.sql`. Everything joins on `nces_school_id`, a
+12-character key (7-character district ID plus 5-character school ID).
+
+| Table | One row is | Notes |
+|---|---|---|
+| `schools` | a school | The spine, from NCES CCD: name, district, address, grade span, coordinates. |
+| `school_years` | a school in a year | Enrollment, the denominator for per-1,000 rates. |
+| `sources` | a data source | For example `CRDC`. |
+| `incident_categories` | an incident type | Our own taxonomy. `severity_tier` (3 serious, 2 moderate, 1 minor, 0 discipline action) is assigned here, never taken from the source. |
+| `incidents` | a count for (school, year, source, category) | `count_status` separates a real zero from suppressed or missing data. |
+| `id_crosswalk` | a source's school ID mapped to an NCES ID | Trivial for CRDC, whose key already is the NCES ID. Needed once a state source with different IDs is added. |
+| `scores` | a school's computed result for a year | `safety_score` (0 to 100), `transparency_grade` (A to F), `scoreable`, `flags`, and the peer inputs behind the grade (`peer_reference_rate`, `expected_incidents`, `reported_ratio`, `categories_reported`, `peer_cohort`). The API reads this table. |
+| `scores_archive` | a pre-1.0.0 score | Kept as the rollback and grade-diff source. |
+| `home_values_zhvi` | a Zillow city | Latest home value index, joined to cities by state and normalized name. |
+| `geo_rankings` | a state, district or city in a year | Average raw serious-incident rate, percentile within its level, `rankable`, and for cities an affordability percentile. |
+| `schema_version` | an applied migration | See [decisions/0004](decisions/0004-versioned-sql-migrations.md). |
+
+When `scoreable` is false the site shows "insufficient data" and never a
+score.
 
 ## Page tiers (what is pre-rendered vs SPA)
 
@@ -49,18 +89,25 @@ is kept outside this repo. This project is the real, buildable version of those 
 | `/states/{st}`, `/states` | 57 + 1 | `pipeline/seo_pages.py` |
 | `/rankings`, `/rankings/{level}[/{st}]` | 118 | `pipeline/seo_pages.py` |
 | `/methodology`, `/limitations`, `/404` | 3 | `pipeline/seo_pages.py` |
-| `/guide/affordable-safe-schools` | — | **SPA-only** |
+| `/guide/affordable-safe-schools` | 1 | `pipeline/seo_pages.py` |
 
-**Only `/` and `/guide/*` are client-rendered.** `App.jsx` has no `/rankings`
-route on purpose — `RankingsPage.jsx` was deleted when the tier was
-pre-rendered, because nginx `try_files $uri $uri.html` serves the static file
-and a client route would be dead code that never renders in production. That is
-the same failure as the school-page map bug (see "Crawlability"), so the rule
-is: **when a route becomes pre-rendered, delete its React route in the same
-commit.**
+In total the pipeline writes about 140,000 pre-rendered pages.
+
+**The React app has two routes: `/` (search) and `/schools/:ncesId`.** A
+direct load of `/schools/{id}` is answered by nginx with the pre-rendered
+file, but a click on a search result navigates inside the SPA and renders
+`SchoolReportPage.jsx`. Both renderers are therefore seen by real visitors.
+
+`App.jsx` has no `/rankings` or `/guide` route on purpose. `RankingsPage.jsx`
+was deleted when that tier was pre-rendered: nginx serves the static file, and
+the site navigation reaches those pages with plain links, so a client route
+would be a second renderer to keep in step for no benefit. The rule is:
+**when a route becomes pre-rendered, delete its React route in the same
+commit.** The school report is the one exception, because search results link
+to it client-side (see "Map").
 
 The nginx `@spa` allowlist must track this. It lists only routes that legitimately
-fall through to the shell (`schools`, `guide`). A pre-rendered route left in that
+fall through to the shell (`schools` only). A pre-rendered route left in that
 list means an unknown child path (`/rankings/xyz`) serves a shell with no route to
 render it — a 200 with a blank body, i.e. the soft-404 the split was built to kill.
 
@@ -75,13 +122,14 @@ visible content — score, verdict, incident breakdown — as plain HTML/CSS, no
 JS required to read it) directly from `queries.get_school_report()`, the same
 function the JSON API uses. `scripts/deploy.sh` runs `generate-static-pages`
 right after `npm run build` (order matters — vite empties `dist/` on every
-build) and nginx's `try_files $uri $uri.html $uri/ /index.html` serves the
-static file for `/schools/{id}` directly, falling back to the SPA only for a
+build) and nginx's `try_files $uri $uri.html @spa` serves the static file for
+a direct load of `/schools/{id}`, falling back to the SPA shell only for a
 school not yet (re)generated.
 
 `pipeline/seo_pages.py` extends the same idea past the school pages:
-`/cities/{st}/{slug}` (18,771 pages), `/states/{st}` (52), `/states`,
-`/methodology`, plus `sitemap.xml` (sharded, ~120K URLs) and `robots.txt` are
+`/cities/{st}/{slug}` (18,771 pages), `/districts/{st}/{slug}` (18,539),
+`/states/{st}` (57), `/states`, `/rankings`, `/methodology`, `/limitations`
+and the guide, plus `sitemap.xml` (sharded) and `robots.txt` are
 now generated static HTML too, via `generate-geo-pages` and `generate-sitemap`.
 School pages cross-link into them — an "Other schools in this district" peer
 comparison, the school's district rank, and links up to its city/state and the
@@ -89,7 +137,7 @@ methodology page — so the ~100K school pages are internally linked rather than
 orphaned. Pipeline order gains `generate-geo-pages` then `generate-sitemap`
 after `generate-static-pages` (sitemap last, since it enumerates what the two
 generators wrote), and `scripts/deploy.sh` runs all three in that order.
-Only the search and guide pages remain SPA-only.
+Only the search page has no pre-rendered equivalent of its results.
 
 Verify a deploy actually fixed this with a plain fetch (no browser/JS), e.g.
 `curl -s https://schoolsafetyindex.com/schools/{id} | grep '<title>'` should
@@ -252,7 +300,8 @@ scoring with nothing to divide by.
   Returns `{markers, total, plotted, truncated}`
 - `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
   mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
-  `district_rank` for the district comparison shown on the static pages)
+  `district_rank` for the "Other schools in this district" comparison, which
+  both the static page and the React page render)
 - `GET /api/schools/{nces_school_id}/trend` — score history for that school
 - `GET /api/health` — 200 with row counts when the database answers, 503 when it does not
 - `GET /api/stats` — DB summary counts
@@ -351,23 +400,31 @@ default pin `Marker`, which deliberately avoids the well-known
 marker-icon-doesn't-bundle-correctly-with-Vite issue entirely. Used on
 `SearchPage` (list/map toggle; the map plots **all** matches via
 `/api/schools/search/map`, capped at 1,000 — see "Map view plots every match")
-and `SchoolReportPage` (single marker) — but **`SchoolReportPage.jsx` (the React
-version) is unreachable in production for any school that has a static page**,
-i.e. all of them: nginx's `try_files $uri $uri.html ...` serves
-`frontend/dist/schools/{id}.html` directly and the SPA never loads for that
-route. This bit us once already — the map was added to the React component
-first, deployed, and was invisible on the live site because the static page
-(built earlier for crawlability) took precedence and had no map at all.
-**Any future feature added to `SchoolReportPage.jsx` needs the equivalent
-built into `pipeline/static_pages.py` too, or it will silently never be seen
-in production.** This is now enforced rather than remembered:
-`tests/unit/test_static_pages.py` greps both files for every user-visible
-section and fails if either lacks one. An intentional divergence has to be
-declared in `KNOWN_DIVERGENCES` with a written reason — and a second test
-fails once a declared divergence is resolved, so the allowlist can't rot into
-stale excuses. It already documents one real gap: the **Trend** card is
-React-only (only one CRDC year is loaded, so the chart is a single point), and
-is therefore invisible on every production page today. The static pages now embed their own map as a progressive
+and `SchoolReportPage` (single marker).
+
+**The school page has two renderers, and visitors see both.** On a direct
+load of `/schools/{id}` (a search engine result, a shared link, a refresh),
+nginx's `try_files $uri $uri.html @spa` serves
+`frontend/dist/schools/{id}.html` and the SPA never loads. A visitor who
+clicks a result on the search page is navigated client-side by React Router
+and sees `SchoolReportPage.jsx` instead. Neither path is dead code, so the two
+must stay in step.
+
+This went wrong once. The map was added to the React component first and
+deployed. It was missing for every visitor who loaded a school page directly,
+because the static page (built earlier for crawlability) had no map at all.
+**Any feature added to `SchoolReportPage.jsx` needs the equivalent in
+`pipeline/static_pages.py`, and the reverse.** This is enforced rather than
+remembered: `tests/unit/test_static_pages.py` checks both source files for
+every user-visible section and fails if either lacks one. An intentional
+divergence has to be declared in `KNOWN_DIVERGENCES` with a written reason,
+and a second test fails once a declared divergence is resolved, so the
+allowlist cannot fill up with stale entries. It documents one real gap today:
+the **Trend** card is React-only (only one CRDC year is loaded, so the chart
+is a single point), so it is absent from directly loaded pages
+([#6](https://github.com/tyler-carey-001/school-safety-db/issues/6)).
+
+The static pages now embed their own map as a progressive
 enhancement — vanilla Leaflet loaded from a CDN (unpkg, no SRI hash since we
 can't safely hand-verify one — see code comment), rendered into a
 `#school-map` div via an inline `<script>`. Core content (the "Open in
@@ -532,21 +589,40 @@ python -m pytest tests/ -v
   last in both safety directions, and the map returning all matches while
   reporting what it can't plot
 
-## Not implemented yet (tracked as issues)
+## Known limitations and next steps
 
-- State-level scrapers (FL SESIR, NY VADIR, TX TEA, ...) — `id_crosswalk`'s
-  fuzzy-matching path exists in the schema but isn't exercised by anything
-  yet, since CRDC's IDs already are NCES IDs. (#7)
-- Browser extension.
-- Payments/subscriptions.
-- Multi-year trends — only one CRDC collection year is loaded initially, so
-  the trend chart will show a single point until more years are loaded. (#1, #6)
-- CCD's Membership (enrollment) component has no stable scriptable download
-  link (unlike the Directory file, which does — see `ccd.py`), so
-  `school_years.enrollment` is currently backfilled entirely from CRDC's own
-  `Enrollment.csv` module via `load-incidents`, not from CCD. Fine for V1,
-  but if a real CCD membership file is ever obtained, load it first — the
-  loader's `COALESCE` logic never overwrites an existing value. (#8)
+Each item is an open GitHub issue.
+
+**Data**
+
+- [#1](https://github.com/tyler-carey-001/school-safety-db/issues/1) Load more CRDC collection years. Only one year is loaded, so the
+  trend chart shows a single point and there are no real multi-year trends.
+- [#2](https://github.com/tyler-carey-001/school-safety-db/issues/2) Decide on a scheduled data refresh. The pipeline is run by hand.
+- [#7](https://github.com/tyler-carey-001/school-safety-db/issues/7) Add state-level incident sources (FL SESIR, NY VADIR, TX TEA).
+  `id_crosswalk`'s fuzzy-matching path exists in the schema but nothing
+  exercises it yet, since CRDC's IDs already are NCES IDs.
+- [#8](https://github.com/tyler-carey-001/school-safety-db/issues/8) Load enrollment from CCD Membership. That file has no stable
+  scriptable download link (unlike the Directory file; see `ccd.py`), so
+  `school_years.enrollment` is backfilled from CRDC's own `Enrollment.csv`
+  via `load-incidents`. If a CCD membership file is obtained, load it first:
+  the loader's `COALESCE` logic never overwrites an existing value.
+
+**Scoring**
+
+- [#4](https://github.com/tyler-carey-001/school-safety-db/issues/4) Consider raising `--min-scoreable` for city rankings. With the
+  default of 5, small towns tie at the top.
+- [#5](https://github.com/tyler-carey-001/school-safety-db/issues/5) Load a virtual-school indicator so online schools are not graded as
+  non-reporters. Details in the next section.
+
+**Frontend**
+
+- [#6](https://github.com/tyler-carey-001/school-safety-db/issues/6) Static school pages lack the Trend card that the React page has.
+- [#12](https://github.com/tyler-carey-001/school-safety-db/issues/12) Search shows "No schools matched" when the API request fails.
+- [#13](https://github.com/tyler-carey-001/school-safety-db/issues/13) A failed "load more" silently ends the result list.
+- [#15](https://github.com/tyler-carey-001/school-safety-db/issues/15) Small display edge cases in `MixBar`, `IncidentTable` and
+  `ScoreChip`.
+
+Not planned as issues: a browser extension, and payments or subscriptions.
 
 ## Known scoring limitation: virtual/online schools
 
@@ -570,4 +646,4 @@ cohort's bar down — but they are still graded, still land in E at scale, and
 their pages carry an explicit caveat saying the flag is very likely a false
 positive. Do not remove that caveat: "site accuses online school of hiding
 assaults" is the headline it exists to prevent. The real fix is to load a virtual
-indicator in `pipeline/ccd.py` (#5).
+indicator in `pipeline/ccd.py` ([#5](https://github.com/tyler-carey-001/school-safety-db/issues/5)).

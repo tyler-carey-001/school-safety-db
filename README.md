@@ -171,10 +171,13 @@ Short records of the choices that shaped the project, each with the alternatives
 - The data is what schools reported. It can undercount, and the site says so on every page.
 - Online schools can be graded as low reporters because there is no federal virtual-school flag to load ([#5](https://github.com/tyler-carey-001/school-safety-db/issues/5)).
 - Federal data only; state sources would add detail ([#7](https://github.com/tyler-carey-001/school-safety-db/issues/7)).
-- Search shows "no schools matched" when the API fails ([#12](https://github.com/tyler-carey-001/school-safety-db/issues/12), [#13](https://github.com/tyler-carey-001/school-safety-db/issues/13)).
 
 The full list is in [the issue tracker](https://github.com/tyler-carey-001/school-safety-db/issues) and at the end of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Data sources
 
 U.S. Department of Education Civil Rights Data Collection, NCES Common Core of Data, NCES school geocodes, and the Zillow Home Value Index. Map tiles are from OpenStreetMap.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The underlying data belongs to its sources above.

@@ -3,7 +3,7 @@ robots meta) and SQL (for the sitemap). These tests exist because those two
 disagreeing is silent and costly: a page carrying `noindex` while still being
 submitted in the sitemap, or the reverse.
 
-Same rule as the search WHERE clause in CLAUDE.md: one predicate, one place.
+Same rule as the search WHERE clause in docs/ARCHITECTURE.md: one predicate, one place.
 """
 
 import sqlite3

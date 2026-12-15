@@ -1,6 +1,6 @@
 -- ============================================================
 -- School Safety Database — Common Incident Schema (v0.1, SQLite)
--- Adapted from <prototype-files>/schema.sql (Postgres).
+-- Adapted from the original Postgres prototype schema.
 -- Everything joins on nces_school_id (12-char string:
 -- 7-char LEAID + 5-char school ID, i.e. CRDC "COMBOKEY").
 --

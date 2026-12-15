@@ -15,7 +15,7 @@ an orphan only discoverable through the JS-only SPA. Now:
 with every hop plain HTML.
 
 Same rendering philosophy as static_pages.py: one f-string template per page
-type, zero required JS, no new dependencies. Trust rules from CLAUDE.md
+type, zero required JS, no new dependencies. Trust rules from CLAUDE.md / docs/ARCHITECTURE.md
 apply: always show denominators, warn on low samples, never rank a geo below
 the `rankable` gate.
 """
@@ -1561,7 +1561,7 @@ def generate_geo_pages(conn, dist_dir: str) -> dict:
     # ---- rankings pages ----
     # Replaces the SPA-only /rankings route. The React RankingsPage is deleted
     # in the same commit: nginx `try_files` serves rankings.html and the client
-    # route would silently never render — the exact trap CLAUDE.md documents
+    # route would silently never render — the exact trap docs/ARCHITECTURE.md documents
     # for SchoolReportPage.jsx.
     ranked: dict = {}
     for lvl_key, lvl_db in (("cities", "city"), ("districts", "district"), ("states", "state")):

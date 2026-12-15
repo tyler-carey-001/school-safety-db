@@ -30,7 +30,7 @@ is good at. The numbers are the part that matters and the part it is worst at.
 
 Cost note: the system prompt and method explainer are identical across all 51
 states, so they carry a `cache_control` breakpoint — the per-state facts and
-the request go after it. See CLAUDE.md and shared prompt-caching guidance.
+the request go after it. See docs/ARCHITECTURE.md and shared prompt-caching guidance.
 """
 
 import os
@@ -337,8 +337,7 @@ def generate_via_cli(facts: dict, *, model: str = MODEL, timeout: int = 300) -> 
     """Generate a draft by shelling out to the local `claude` CLI.
 
     Why this backend exists: it uses the CLI's own login, so no API key has to
-    be provisioned or stored on the box. Same pattern as OtherProject's
-    `AI_BACKEND=claude`.
+    be provisioned or stored on the box.
 
     Two things this gets right that a naive invocation does not:
 

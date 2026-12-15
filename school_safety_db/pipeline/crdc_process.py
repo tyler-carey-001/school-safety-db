@@ -1,6 +1,6 @@
 """crdc_process.py — CRDC public-use file -> normalized incidents + scores.
 
-Vendored from <prototype-files>/process_crdc.py, made
+Vendored from the original prototype script (process_crdc.py), made
 importable (the CLI wrapper now lives in cli.py's `process-crdc` command).
 Logic is unchanged from the original prototype script.
 

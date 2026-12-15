@@ -6,7 +6,7 @@ import SchoolReportPage from "./pages/SchoolReportPage.jsx";
 // pre-renders rankings.html and the per-level/per-state pages, and nginx's
 // `try_files $uri $uri.html` serves those — a React route here would be dead
 // code that never renders in production, which is exactly how the school-page
-// map bug happened (see CLAUDE.md, "Crawlability").
+// map bug happened (see docs/ARCHITECTURE.md, "Crawlability").
 export default function App() {
   return (
     <Routes>

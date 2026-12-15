@@ -18,9 +18,9 @@ than having migration 001 replayed against it, since version 0 *is* the shape
 those tables are already in.
 
 Forward-only by design. There are no `down` migrations: the recovery path for
-a bad migration is the pre-migration copy of the file (see
-`scripts/sync_to_vps.sh`, which stops the service and rsyncs the DB wholesale),
-not an in-place reversal.
+a bad migration is a pre-migration copy of the file (a sqlite `.backup`),
+not an in-place reversal. `scripts/deploy.sh` runs `migrate --check` before
+restarting the API.
 """
 
 import re

@@ -23,7 +23,7 @@ while planning this feature — do not reintroduce either:
 import numpy as np
 import pandas as pd
 
-MIN_RANKABLE_SCOREABLE = 5  # see sql/schema.sqlite.sql comment + CLAUDE.md sparsity notes
+MIN_RANKABLE_SCOREABLE = 5  # see sql/schema.sqlite.sql comment + docs/ARCHITECTURE.md sparsity notes
 METHOD_VERSION = "rankings-0.1.0"
 
 

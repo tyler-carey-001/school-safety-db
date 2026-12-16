@@ -617,10 +617,6 @@ Each item is an open GitHub issue.
 **Frontend**
 
 - [#6](https://github.com/tyler-carey-001/school-safety-db/issues/6) Static school pages lack the Trend card that the React page has.
-- [#12](https://github.com/tyler-carey-001/school-safety-db/issues/12) Search shows "No schools matched" when the API request fails.
-- [#13](https://github.com/tyler-carey-001/school-safety-db/issues/13) A failed "load more" silently ends the result list.
-- [#15](https://github.com/tyler-carey-001/school-safety-db/issues/15) Small display edge cases in `MixBar`, `IncidentTable` and
-  `ScoreChip`.
 
 Not planned as issues: a browser extension, and payments or subscriptions.
 

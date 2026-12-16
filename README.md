@@ -149,7 +149,7 @@ Read-only, no key. Query parameters are validated and a bad value returns a 422 
 | `GET /api/rankings` | district, city or state rankings |
 | `GET /api/health` | database status and row counts |
 
-Interactive docs are at `/docs`.
+Interactive docs are at `/docs` when you run the project locally. The live site only exposes `/api/`, so `/docs` is not served there.
 
 ## Deployment
 

@@ -31,7 +31,8 @@ def cohort(n=400, level="high", enrollment=800, rate=10.0):
 
 def test_school_level_buckets_by_highest_grade_served():
     s = pd.Series(["05", "08", "12", "KG", "PK", "06", "09"])
-    assert list(peers.school_level(s)) == [
+    low = pd.Series(["KG", "06", "09", "KG", "PK", "06", "09"])
+    assert list(peers.school_level(s, low)) == [
         "elementary",
         "middle",
         "high",
@@ -48,7 +49,26 @@ def test_unresolvable_grade_codes_become_other():
     pooled them into one cohort with a flat 34/1,000 reference rate and handed
     a D to twelve 90-150 student adult transition programs."""
     s = pd.Series(["UG", "AE", "M", None, "ZZ"])
-    assert set(peers.school_level(s)) == {"other"}
+    assert set(peers.school_level(s, pd.Series(["PK"] * 5))) == {"other"}
+
+
+def test_k6_schools_are_compared_with_elementary_schools():
+    """Method 1.1.0. Bucketing on the highest grade alone held every K-6 to a
+    middle-school bar and graded 28% of them D or E, against 1% of K-5s."""
+    low = pd.Series(["PK", "KG", "03", "04", "05", "06", None])
+    high = pd.Series(["06"] * 7)
+    assert list(peers.school_level(high, low)) == ["elementary"] * 3 + ["middle"] * 4
+
+
+def test_only_schools_ending_at_grade_6_move():
+    """A K-8 teaches grades 7 and 8, so it keeps the middle-school cohort."""
+    high = pd.Series(["05", "07", "08", "12"])
+    assert list(peers.school_level(high, pd.Series(["KG"] * 4))) == [
+        "elementary",
+        "middle",
+        "middle",
+        "high",
+    ]
 
 
 def test_other_level_gets_no_reference_rate():

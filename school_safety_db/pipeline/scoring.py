@@ -44,6 +44,13 @@ mean*:
 otherwise rank as one of the safest schools in the country, which is the exact
 failure this project exists to prevent.
 
+METHOD_VERSION 1.1.0 — what changed from 1.0.0
+-----------------------------------------------
+Elementary schools that run through grade 6 are compared with elementary
+schools instead of middle schools. See `peers.school_level`. No threshold,
+weight or formula changed, but scores are national percentiles over a pool
+whose membership moved, so most scores shift slightly.
+
 The pool
 --------
 `loader.load_incidents` drops schools CRDC reports on that aren't in our CCD
@@ -78,7 +85,7 @@ from school_safety_db.pipeline.crdc_process import (
 
 # Owned here, not in crdc_process: the method now lives in this module plus
 # peers.py, and the CSV parser has no say in it.
-METHOD_VERSION = "1.0.0"
+METHOD_VERSION = "1.1.0"
 
 # Fields that are pure per-school arithmetic and must reproduce exactly.
 # safety_score is excluded on purpose — see the module docstring.
@@ -137,13 +144,13 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
         params=(school_year,),
     ).set_index("nces_school_id")["enrollment"]
 
-    # grade_high and name feed the peer cohort (level) and the virtual-school
+    # grade_low, grade_high and name feed the peer cohort (level) and the virtual-school
     # baseline exclusion. Method 1.0.0 cannot be computed without them, which
     # is also why the legacy CRDC-frame scorer could not be kept in step — the
     # CRDC offense files contain neither.
-    directory = pd.read_sql_query("SELECT nces_school_id, name, grade_high FROM schools", conn).set_index(
-        "nces_school_id"
-    )
+    directory = pd.read_sql_query(
+        "SELECT nces_school_id, name, grade_low, grade_high FROM schools", conn
+    ).set_index("nces_school_id")
 
     wide = wide.join(enrollment).join(directory)
     wide = wide.reset_index().rename(columns={"nces_school_id": "COMBOKEY"})
@@ -151,7 +158,7 @@ def load_scoring_frame(conn: sqlite3.Connection, school_year: str) -> pd.DataFra
 
 
 # ----------------------------------------------------------------------
-# Scoring — METHOD_VERSION 1.0.0 (peer-relative; see pipeline/peers.py)
+# Scoring — METHOD_VERSION 1.1.0 (peer-relative; see pipeline/peers.py)
 # ----------------------------------------------------------------------
 
 
@@ -160,10 +167,10 @@ def compute_scores(
     school_year: str,
     peer_rates: pd.Series | None = None,
 ) -> pd.DataFrame:
-    """Per-school scores from the wide category frame (METHOD_VERSION 1.0.0).
+    """Per-school scores from the wide category frame (METHOD_VERSION 1.1.0).
 
     `wide` needs the category columns plus `COMBOKEY`, `enrollment`,
-    `grade_high` and `name` — the last two come from `schools` and are what the
+    `grade_low`, `grade_high` and `name` — the last three come from `schools` and are what the
     peer cohort is built from.
 
     `peer_rates` overrides the computed reference rate, keyed by COMBOKEY. Only
@@ -191,7 +198,7 @@ def compute_scores(
     s["serious_share"] = np.where(s["n_all"] > 0, s["n_serious"] / s["n_all"], np.nan)
 
     s["rate"] = 1000 * s["n_all"] / s["enrollment"]
-    s["level"] = peers.school_level(s["grade_high"])
+    s["level"] = peers.school_level(s["grade_high"], s["grade_low"])
     s["is_virtual"] = peers.is_virtual_name(s["name"])
     s["reported"] = s["n_all"]
 

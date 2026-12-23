@@ -1,6 +1,6 @@
 # 0003: Grade reporting completeness against national peers
 
-Status: Accepted (2026-08-11, METHOD_VERSION 1.0.0)
+Status: Accepted (2026-08-11, METHOD_VERSION 1.0.0). Amended in 1.1.0: K-6 schools are compared with elementary schools.
 
 ## Context
 

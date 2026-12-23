@@ -1,4 +1,4 @@
-"""Peer comparison behind the transparency grade (METHOD_VERSION 1.0.0).
+"""Peer comparison behind the transparency grade (METHOD_VERSION 1.1.0).
 
 What was wrong with 0.2.0
 -------------------------
@@ -92,11 +92,22 @@ B_MIN_CATEGORIES = 11
 # name. Replace with a real flag when ccd.py loads one.
 VIRTUAL_NAME_RE = re.compile(r"\b(?:virtual|cyber|online|e-?school|connections academy)\b", re.I)
 
+# A school ending at grade 6 counts as elementary only if it starts this low.
+ELEMENTARY_START_MAX = 3
+
 _GRADE_ORD = {"PK": -1, "KG": 0, **{f"{i:02d}": i for i in range(1, 14)}}
 
 
-def school_level(grade_high: pd.Series) -> pd.Series:
-    """Single-bucket level from the highest grade served.
+def school_level(grade_high: pd.Series, grade_low: pd.Series) -> pd.Series:
+    """Single-bucket level from the highest grade served, with one exception.
+
+    A school that ends at grade 6 is `elementary` if it starts at grade 3 or
+    below, and `middle` otherwise (method 1.1.0). 1.0.0 looked at the highest
+    grade alone, so every K-6 was held to a middle-school bar. In 2021-22 K-6
+    schools reported like K-5 schools (25th percentile of reporters 7.1 vs 5.9
+    incidents per 1,000, against 19.9 for 6-8 schools), and 27% of them were
+    graded D or E against about 1% of K-5s. Schools running 4-6 or 5-6 sit
+    between the two groups and stay `middle`, as does an unknown lowest grade.
 
     Deliberately NOT the same as `web.queries.SCHOOL_LEVELS`, which is
     multi-membership ("serves this level") for the search filter — a K-12 shows
@@ -111,6 +122,7 @@ def school_level(grade_high: pd.Series) -> pd.Series:
     level[ord_hi <= 5] = "elementary"
     level[(ord_hi >= 6) & (ord_hi <= 8)] = "middle"
     level[ord_hi >= 9] = "high"
+    level[(ord_hi == 6) & (grade_low.map(_GRADE_ORD) <= ELEMENTARY_START_MAX)] = "elementary"
     return level
 
 

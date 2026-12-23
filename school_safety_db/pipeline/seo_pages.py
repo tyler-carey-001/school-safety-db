@@ -765,7 +765,8 @@ def render_methodology_page(reference_table: str = "") -> str:
     that never happened. So before scoring a school we ask a narrower, answerable question:
     <strong>does this school's own report support any claim about its safety?</strong></p>
     <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">For every school we build a comparison group of the
-    roughly 1,500 American schools closest to it in enrollment that teach the same grade levels. Within that group
+    roughly 1,500 American schools closest to it in enrollment that teach the same grade levels: elementary,
+    middle or high. A school that runs from the early grades through grade 6 counts as elementary. Within that group
     we look only at the schools that reported <em>something</em>, and take the 25th percentile of their incident
     rate — deliberately a low bar, the rate of a low-reporting peer, not a typical one. Multiplied by the school's
     own enrollment, that gives the number of incidents a low-reporting school its size would have filed. A school

@@ -134,3 +134,21 @@ def test_verdict_text_matches_uncached(populated):
             queries.ReportCache(populated).report(nces_id)["verdict"]
             == queries.get_school_report(populated, nces_id)["verdict"]
         )
+
+
+def test_equal_scores_share_a_rank_and_are_marked_tied(populated):
+    """Two schools with the same score must not read as one beating the other."""
+    populated.execute("UPDATE scores SET safety_score = 91.4 WHERE nces_school_id = '010000100001'")
+    populated.commit()
+    cache = queries.ReportCache(populated)
+
+    for nces_id in ("010000100001", "010000100002"):
+        rank = cache.report(nces_id)["district_rank"]
+        assert rank == {"rank": 1, "total": 2, "tied": True}
+        assert rank == queries.get_school_report(populated, nces_id)["district_rank"]
+
+
+def test_distinct_scores_are_not_tied(populated):
+    cache = queries.ReportCache(populated)
+    assert cache.report("010000100002")["district_rank"] == {"rank": 1, "total": 2, "tied": False}
+    assert cache.report("010000100001")["district_rank"] == {"rank": 2, "total": 2, "tied": False}

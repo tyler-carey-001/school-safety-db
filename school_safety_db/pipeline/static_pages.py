@@ -412,9 +412,10 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
     rank_line = ""
     dr = r.get("district_rank")
     if dr and dr["total"] > 1:
+        ranks = "is tied for" if dr.get("tied") else "ranks"
         rank_line = (
             f'<p style="font-size:13.5px;margin:0 0 12px;color:{COLORS["mutedSolid"]};">'
-            f'{_e(r["name"])} ranks <strong style="color:{COLORS["ink"]};">#{dr["rank"]} of '
+            f'{_e(r["name"])} {ranks} <strong style="color:{COLORS["ink"]};">#{dr["rank"]} of '
             f"{dr['total']}</strong> schools with a score in this district. All grade levels are "
             f"ranked together, and schools with no score are not ranked.</p>"
         )
@@ -453,6 +454,13 @@ def _peers_section_html(r: dict, city_slug: str | None) -> str:
       </div>
       {city_link}
     </section>"""
+
+
+# Shown on a name-matched virtual school that does have a score. The D/E caveat
+# below covers the unscored ones. Same wording in SchoolReportPage.jsx.
+VIRTUAL_SCORED_NOTE = (
+    "This looks like an online school. With no campus, a low incident rate says little about safety."
+)
 
 
 def score_meaning(score: float) -> str:
@@ -664,6 +672,13 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
             f"Nothing after that year is included.</p>"
         )
 
+    virtual_note = ""
+    if r["scoreable"] and "virtual_school" in (r.get("flags") or ""):
+        virtual_note = (
+            f'<div style="background:#EEF1EF;border:1px dashed {COLORS["gray"]};border-radius:10px;'
+            f'padding:14px 18px;margin-bottom:14px;font-size:13.5px;">{VIRTUAL_SCORED_NOTE}</div>'
+        )
+
     no_score_note = ""
     if not r["scoreable"] and has_record:
         detail = no_score_detail(r)
@@ -812,6 +827,7 @@ def render_school_page(r: dict, city_slug: str | None = None, district_slug: str
       {seal_caption}
     </section>
 
+    {virtual_note}
     {no_score_note}
 
     {location_section}

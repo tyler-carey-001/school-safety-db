@@ -23,6 +23,10 @@ const PER_K_NOTE_UNSCORED =
   "This school's own rate is not shown because its record is too thin to compare. Averages cover scored schools only.";
 const CRDC_URL = "https://civilrightsdata.ed.gov/";
 
+// Must stay in step with VIRTUAL_SCORED_NOTE in pipeline/static_pages.py.
+const VIRTUAL_SCORED_NOTE =
+  "This looks like an online school. With no campus, a low incident rate says little about safety.";
+
 export function scoreMeaning(score) {
   const n = Math.round(score);
   if (n < 1) return "In the lowest 1% of scored U.S. schools on reported incidents. Higher is better.";
@@ -222,6 +226,22 @@ export default function SchoolReportPage() {
         )}
       </section>
 
+      {s.scoreable && isVirtual && (
+        <div
+          style={{
+            background: "#EEF1EF",
+            border: `1px dashed ${T.gray}`,
+            borderRadius: 10,
+            padding: "14px 18px",
+            marginBottom: 14,
+            fontSize: 13.5,
+            color: T.ink,
+          }}
+        >
+          {VIRTUAL_SCORED_NOTE}
+        </div>
+      )}
+
       {!s.scoreable && hasRecord && (
         <div
           style={{
@@ -311,7 +331,7 @@ export default function SchoolReportPage() {
         <Card title="Other schools in this district">
           {s.district_rank && s.district_rank.total > 1 && (
             <p style={{ fontSize: 13.5, margin: "8px 0 12px", color: T.mutedSolid }}>
-              {s.name} ranks{" "}
+              {s.name} {s.district_rank.tied ? "is tied for" : "ranks"}{" "}
               <strong style={{ color: T.ink }}>
                 #{s.district_rank.rank} of {s.district_rank.total}
               </strong>{" "}

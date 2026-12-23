@@ -131,7 +131,7 @@ make lint
 
 | Suite | Count | Covers |
 |---|---|---|
-| pytest | 180 | scoring and peer grading, migrations, search and API contracts, React and static page parity, editorial fact checks |
+| pytest | 185 | scoring and peer grading, migrations, search and API contracts, React and static page parity, editorial fact checks |
 | Vitest | 53 | API client, score chip, severity bar, incident table, search flow |
 | Playwright | 4 | home, search to report, pre-rendered page, real 404s (run with `make e2e` against `make up`) |
 

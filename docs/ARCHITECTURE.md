@@ -185,7 +185,7 @@ before a deploy. See `school_safety_db/migrations.py`. Forward-only by design:
 the rollback path is the pre-migration DB file (a sqlite `.backup`).
 `scripts/deploy.sh` runs `migrate --check` before restarting the API.
 
-## Scoring method 1.0.0 — the peer cohort
+## Scoring method 1.1.0 — the peer cohort
 
 `pipeline/peers.py` holds it. Each school is compared to the ~1,500 schools
 nearest it in enrollment that teach the same grade levels, **nationally**;
@@ -209,6 +209,15 @@ Things that will look wrong later and are deliberate:
   and therefore no D/E.** An earlier draft pooled them into one `other` cohort,
   which produced a flat 34/1,000 reference rate and handed a D to twelve
   90-150-student adult transition and vocational programs.
+- **K-6 schools are `elementary` (1.1.0).** 1.0.0 bucketed on the highest grade
+  alone, so a K-6 was held to a middle-school bar and 28% were graded D or E,
+  against about 1% of K-5s. A school ending at grade 6 that starts at grade 3 or
+  below is now elementary (28.0% to 1.7%). 4-6 and 5-6 schools stay `middle`.
+- **K-8 schools are their own group (1.1.0).** Starts at grade 3 or below, ends
+  at 7 or 8. The K-6s had been lowering the middle bar; once they left, K-8s
+  held to it went from 22.4% D or E to 29.1%. With their own group it is 20.8%.
+  Middle schools are now compared only with middle schools, which is a higher
+  bar: their D/E share rose from 14.7% to 20.9%.
 - **A silent record is capped at C even when the test can't run.** Without
   that, ~2,400 untestable schools kept an A on a technicality.
 - **`school_level()` here is single-bucket and deliberately unlike
@@ -300,7 +309,7 @@ scoring with nothing to divide by.
   Returns `{markers, total, plotted, truncated}`
 - `GET /api/schools/{nces_school_id}` — full report-card payload (school info,
   mix, peer comparison, breakdown rows, trend, verdict, plus `peers` /
-  `district_rank` for the "Other schools in this district" comparison, which
+  `district_rank` (rank, total, tied) for the "Other schools in this district" comparison, which
   both the static page and the React page render)
 - `GET /api/schools/{nces_school_id}/trend` — score history for that school
 - `GET /api/health` — 200 with row counts when the database answers, 503 when it does not

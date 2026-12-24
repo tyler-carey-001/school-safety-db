@@ -22,11 +22,12 @@ def make_wide(rows: list[dict]) -> pd.DataFrame:
     """Wide frame in the shape load_scoring_frame() emits: COMBOKEY + one col
     per category + the directory columns the peer cohort needs.
 
-    `grade_high`/`name` default here rather than being required of every test
+    `grade_low`/`grade_high`/`name` default here rather than being required of every test
     row — method 1.0.0 reads them from `schools`, and only the tests that care
     about the cohort need to set them.
     """
     base = {cat: np.nan for cat in crdc_process.SEVERITY}
+    base["grade_low"] = "09"
     base["grade_high"] = "12"
     base["name"] = "Test School"
     return pd.DataFrame([{**base, **r} for r in rows])

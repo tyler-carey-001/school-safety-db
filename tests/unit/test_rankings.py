@@ -232,3 +232,26 @@ def test_compute_all_rankings_match_rate_never_exceeds_100_percent(conn):
     assert z["total_rankable_cities"] == 1  # only Metroville clears the threshold
     assert z["matched"] == 1
     assert z["match_rate"] == pytest.approx(100.0)
+
+
+def test_rankings_page_describes_reports_not_safety():
+    """The page ranks what schools reported. Its heading must not promise more,
+    and the rate has to be shown because rounded percentiles repeat."""
+    from school_safety_db.pipeline import seo_pages
+
+    row = {
+        "state": "NV",
+        "display_name": "NV",
+        "geo_key": "",
+        "percentile_rank": 96.2,
+        "avg_serious_per_1k": 2.254,
+        "n_scoreable": 25,
+        "n_schools": 843,
+        "zhvi_latest": None,
+    }
+    page = seo_pages.render_rankings_page("states", None, [row], "2021-22")
+
+    assert "<h1>Lowest reported serious-incident rates: states in the United States</h1>" in page
+    assert "<h1>Safest" not in page
+    assert "we can verify" not in page
+    assert "SERIOUS PER 1,000" in page and ">2.25</td>" in page

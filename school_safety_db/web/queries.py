@@ -372,20 +372,22 @@ def get_district_peers(
 def get_district_rank(
     conn: sqlite3.Connection, nces_lea_id: str, school_year: str, safety_score: float
 ) -> dict | None:
-    """This school's rank among the district's scoreable schools (1 = safest)."""
+    """This school's rank among the district's scoreable schools (1 = highest
+    score). Schools with an equal score share a rank; `tied` says so."""
     row = conn.execute(
         """
         SELECT COUNT(*) AS total,
-               SUM(CASE WHEN sc.safety_score > ? THEN 1 ELSE 0 END) AS above
+               SUM(CASE WHEN sc.safety_score > ? THEN 1 ELSE 0 END) AS above,
+               SUM(CASE WHEN sc.safety_score = ? THEN 1 ELSE 0 END) AS same
         FROM scores sc
         JOIN schools s ON s.nces_school_id = sc.nces_school_id
         WHERE s.nces_lea_id = ? AND sc.school_year = ? AND sc.scoreable = 1
         """,
-        (safety_score, nces_lea_id, school_year),
+        (safety_score, safety_score, nces_lea_id, school_year),
     ).fetchone()
     if row is None or not row["total"]:
         return None
-    return {"rank": (row["above"] or 0) + 1, "total": row["total"]}
+    return {"rank": (row["above"] or 0) + 1, "total": row["total"], "tied": (row["same"] or 0) > 1}
 
 
 # ----------------------------------------------------------------------
@@ -588,8 +590,9 @@ class ReportCache:
         total, ranked = cached
         if not total:
             return None
-        above = len(ranked) - bisect.bisect_right(ranked, safety_score)
-        return {"rank": above + 1, "total": total}
+        upto = bisect.bisect_right(ranked, safety_score)
+        same = upto - bisect.bisect_left(ranked, safety_score)
+        return {"rank": len(ranked) - upto + 1, "total": total, "tied": same > 1}
 
     def report(self, nces_school_id: str) -> dict | None:
         """Identical output to get_school_report(conn, nces_school_id)."""

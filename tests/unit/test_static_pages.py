@@ -38,6 +38,8 @@ SHARED_SECTIONS = [
     "Reporting grade",
     "Even low-reporting schools of this size and grade range report about",
     "Questions to ask the school",
+    "This looks like an online school. With no campus, a low incident rate says little about safety.",
+    "is tied for",
     "Other schools in this district",
     "Rates are adjusted for school size",
     # Only the heading, not the body: the explainer text now branches on the

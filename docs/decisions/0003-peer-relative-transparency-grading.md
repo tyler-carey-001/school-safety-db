@@ -1,6 +1,6 @@
 # 0003: Grade reporting completeness against national peers
 
-Status: Accepted (2026-08-11, METHOD_VERSION 1.0.0). Amended in 1.1.0: K-6 schools are compared with elementary schools.
+Status: Accepted (2026-08-11, METHOD_VERSION 1.0.0). Amended in 1.1.0: K-6 schools are compared with elementary schools, and K-8 schools have their own group.
 
 ## Context
 
@@ -23,7 +23,7 @@ check could never fire there.
 Compare each school with schools like it across the whole country.
 
 - **Peer group.** The roughly 1,500 schools nearest in enrollment
-  (`PEER_WINDOW = 1500`) at the same level (elementary, middle or high).
+  (`PEER_WINDOW = 1500`) at the same level (elementary, K-8, middle or high).
 - **Reference rate.** Among peers that reported something (more than
   `SILENT_RATE = 1.0` incident per 1,000 students), the 25th percentile of
   the incident rate (`PEER_QUANTILE = 0.25`). That is a low-reporting peer.

@@ -766,7 +766,8 @@ def render_methodology_page(reference_table: str = "") -> str:
     <strong>does this school's own report support any claim about its safety?</strong></p>
     <p style="font-size:14px;line-height:1.6;margin:0 0 8px;">For every school we build a comparison group of the
     roughly 1,500 American schools closest to it in enrollment that teach the same grade levels: elementary,
-    middle or high. A school that runs from the early grades through grade 6 counts as elementary. Within that group
+    K-8, middle or high. A school that starts at grade 3 or below counts as elementary if it ends by grade 6, and
+    as K-8 if it ends at grade 7 or 8. Within that group
     we look only at the schools that reported <em>something</em>, and take the 25th percentile of their incident
     rate — deliberately a low bar, the rate of a low-reporting peer, not a typical one. Multiplied by the school's
     own enrollment, that gives the number of incidents a low-reporting school its size would have filed. A school
@@ -875,7 +876,7 @@ def render_reference_table(rows: list[tuple[str, list[float | None]]], anchors: 
 def peer_reference_table(conn, anchors=(100, 300, 500, 800, 1200, 1800)) -> str:
     """Pull the reference curve out of `scores.peer_reference_rate`."""
     rows = []
-    for level in ("elementary", "middle", "high"):
+    for level in ("elementary", "k-8", "middle", "high"):
         values = []
         for anchor in anchors:
             row = conn.execute(
@@ -891,7 +892,9 @@ def peer_reference_table(conn, anchors=(100, 300, 500, 800, 1200, 1800)) -> str:
                 (level, anchor),
             ).fetchone()
             values.append(row[0] if row else None)
-        rows.append((level, values))
+        # Scores from before 1.1.0 have no K-8 group; skip the row, not dashes.
+        if any(v is not None for v in values):
+            rows.append((level, values))
     return render_reference_table(rows, list(anchors))
 
 

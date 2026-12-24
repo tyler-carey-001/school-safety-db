@@ -47,7 +47,8 @@ failure this project exists to prevent.
 METHOD_VERSION 1.1.0 — what changed from 1.0.0
 -----------------------------------------------
 Elementary schools that run through grade 6 are compared with elementary
-schools instead of middle schools. See `peers.school_level`. No threshold,
+schools instead of middle schools, and K-8 schools get a peer group of their
+own. See `peers.school_level`. No threshold,
 weight or formula changed, but scores are national percentiles over a pool
 whose membership moved, so most scores shift slightly.
 

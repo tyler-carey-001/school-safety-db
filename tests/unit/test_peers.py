@@ -60,15 +60,21 @@ def test_k6_schools_are_compared_with_elementary_schools():
     assert list(peers.school_level(high, low)) == ["elementary"] * 3 + ["middle"] * 4
 
 
-def test_only_schools_ending_at_grade_6_move():
-    """A K-8 teaches grades 7 and 8, so it keeps the middle-school cohort."""
-    high = pd.Series(["05", "07", "08", "12"])
-    assert list(peers.school_level(high, pd.Series(["KG"] * 4))) == [
-        "elementary",
-        "middle",
-        "middle",
-        "high",
-    ]
+def test_k8_schools_get_their_own_cohort():
+    """Method 1.1.0. A K-8 has elementary and middle grades, so neither bar fits.
+    A late or unknown start is a middle school; K-5 and K-12 do not move."""
+    low = pd.Series(["PK", "KG", "03", "04", "06", None, "KG", "KG"])
+    high = pd.Series(["08", "07", "08", "08", "08", "08", "05", "12"])
+    assert list(peers.school_level(high, low)) == ["k-8"] * 3 + ["middle"] * 3 + ["elementary", "high"]
+
+
+def test_k8_cohort_gets_a_bar_from_k8_schools_only():
+    k8 = cohort(n=200, level="k-8", rate=8.0)
+    middle = cohort(n=200, level="middle", rate=20.0)
+    middle.index = "m" + middle.index
+    rates = peers.peer_reference_rates(pd.concat([k8, middle]))
+    assert set(rates[k8.index]) == {8.0}
+    assert set(rates[middle.index]) == {20.0}
 
 
 def test_other_level_gets_no_reference_rate():

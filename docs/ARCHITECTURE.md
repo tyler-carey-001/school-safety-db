@@ -213,8 +213,11 @@ Things that will look wrong later and are deliberate:
   alone, so a K-6 was held to a middle-school bar and 28% were graded D or E,
   against about 1% of K-5s. A school ending at grade 6 that starts at grade 3 or
   below is now elementary (28.0% to 1.7%). 4-6 and 5-6 schools stay `middle`.
-  Side effect: the K-6s had been lowering the middle bar, so D/E rose for K-8
-  schools (22.4% to 29.1%) and for middle schools (14.7% to 18.3%).
+- **K-8 schools are their own group (1.1.0).** Starts at grade 3 or below, ends
+  at 7 or 8. The K-6s had been lowering the middle bar; once they left, K-8s
+  held to it went from 22.4% D or E to 29.1%. With their own group it is 20.8%.
+  Middle schools are now compared only with middle schools, which is a higher
+  bar: their D/E share rose from 14.7% to 20.9%.
 - **A silent record is capped at C even when the test can't run.** Without
   that, ~2,400 untestable schools kept an A on a technicality.
 - **`school_level()` here is single-bucket and deliberately unlike

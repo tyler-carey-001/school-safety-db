@@ -171,3 +171,6 @@ ssh -i <SSH_KEY> <SSH_USER>@<VPS_HOST> "certbot renew --dry-run"
   rankings tiers, first migrations in deploy, real 404s, and published state
   editorials.
 - **2026-11-17:** the TLS certificate auto-renewed (#3).
+- **2026-12-23:** METHOD_VERSION 1.1.0 (K-6 and K-8 peer groups). Scores,
+  rankings, 52 of the 57 state editorials and all pages shipped together, so
+  the prose never disagreed with the numbers for longer than one deploy.

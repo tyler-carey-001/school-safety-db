@@ -25,8 +25,8 @@ Figures from the production database (2021-22 collection):
 | | |
 |---|---|
 | Schools | 102,067 |
-| Schools with a published score | 55,217 |
-| Schools with a record too thin to score | 40,037 |
+| Schools with a published score | 55,295 |
+| Schools with a record too thin to score | 39,959 |
 | Incident rows | 1,619,318 |
 | Pre-rendered pages | about 140,000 (102,067 school, 18,771 city, 18,539 district, plus state, rankings and guide pages) |
 
